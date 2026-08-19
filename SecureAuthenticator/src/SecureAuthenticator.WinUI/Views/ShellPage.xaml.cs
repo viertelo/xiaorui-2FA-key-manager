@@ -27,8 +27,7 @@ public sealed partial class ShellPage : Page
     {
         if (args.IsSettingsInvoked)
         {
-            // Settings could be implemented later, for now we will map Help to Settings
-            ContentFrame.Navigate(typeof(HelpPage));
+            ContentFrame.Navigate(typeof(SettingsPage));
         }
         else if (args.InvokedItemContainer is NavigationViewItem item && item.Tag is string tag)
         {
@@ -36,19 +35,6 @@ public sealed partial class ShellPage : Page
             {
                 ContentFrame.Navigate(typeof(TotpListPage));
             }
-        }
-    }
-
-    private void ThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (ThemeComboBox.SelectedItem is ComboBoxItem item && item.Tag is string tag)
-        {
-            RootGrid.RequestedTheme = tag switch
-            {
-                "Light" => ElementTheme.Light,
-                "Dark" => ElementTheme.Dark,
-                _ => ElementTheme.Default
-            };
         }
     }
 }

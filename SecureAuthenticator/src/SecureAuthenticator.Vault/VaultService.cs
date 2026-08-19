@@ -103,6 +103,92 @@ public class VaultService : IVaultService
         return false;
     }
 
+    public async Task<bool> ChangeMasterPasswordAsync(string currentPassword, string newPassword)
+    {
+        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
+
+        // Verify current password
+        var canaryConfig = await _dbContext.Configs.FirstOrDefaultAsync(c => c.Key == CanaryKey);
+        var saltConfig = await _dbContext.Configs.FirstOrDefaultAsync(c => c.Key == SaltKey);
+        
+        if (canaryConfig == null || saltConfig == null)
+            return false;
+
+        var currentSalt = Convert.FromBase64String(saltConfig.Value);
+        var (currentKey, _) = await _cryptoService.DeriveKeyAsync(currentPassword, currentSalt);
+
+        try
+        {
+            var decrypted = _cryptoService.Decrypt(canaryConfig.Value, currentKey);
+            if (decrypted != CanaryPlaintext)
+            {
+                _cryptoService.SecureClear(currentKey);
+                return false;
+            }
+        }
+        catch
+        {
+            _cryptoService.SecureClear(currentKey);
+            return false;
+        }
+
+        // Derive new key and salt
+        var (newKey, newSalt) = await _cryptoService.DeriveKeyAsync(newPassword);
+        
+        // Re-encrypt canary
+        var newEncryptedCanary = _cryptoService.Encrypt(CanaryPlaintext, newKey);
+        var newSaltBase64 = Convert.ToBase64String(newSalt);
+
+        // Re-encrypt all TOTP entries
+        var entries = await _dbContext.Entries.ToListAsync();
+        foreach (var entry in entries)
+        {
+            try
+            {
+                var secretPlaintext = _cryptoService.Decrypt(entry.EncryptedSecret, currentKey);
+                entry.EncryptedSecret = _cryptoService.Encrypt(secretPlaintext, newKey);
+            }
+            catch
+            {
+                // If we can't decrypt an entry for some reason, we could potentially lose it.
+                // But normally this shouldn't happen if the canary was successful.
+                throw new InvalidOperationException($"Failed to decrypt entry {entry.Id} during password change.");
+            }
+        }
+
+        // Save to DB in a transaction
+        using var transaction = await _dbContext.Database.BeginTransactionAsync();
+        try
+        {
+            canaryConfig.Value = newEncryptedCanary;
+            saltConfig.Value = newSaltBase64;
+
+            _dbContext.Configs.Update(canaryConfig);
+            _dbContext.Configs.Update(saltConfig);
+            _dbContext.Entries.UpdateRange(entries);
+
+            await _dbContext.SaveChangesAsync();
+            await transaction.CommitAsync();
+            
+            // Update current unlocked key
+            if (_unlockedKey != null)
+            {
+                _cryptoService.SecureClear(_unlockedKey);
+            }
+            _unlockedKey = newKey;
+            
+            _cryptoService.SecureClear(currentKey);
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            _cryptoService.SecureClear(newKey);
+            _cryptoService.SecureClear(currentKey);
+            throw;
+        }
+    }
+
     public void Lock()
     {
         if (_unlockedKey != null)

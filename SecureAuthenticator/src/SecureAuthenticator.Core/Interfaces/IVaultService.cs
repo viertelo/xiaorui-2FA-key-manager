@@ -14,6 +14,8 @@ public interface IVaultService
 
     Task<bool> UnlockAsync(string masterPassword);
     
+    Task<bool> ChangeMasterPasswordAsync(string currentPassword, string newPassword);
+    
     void Lock();
     
     bool IsUnlocked { get; }

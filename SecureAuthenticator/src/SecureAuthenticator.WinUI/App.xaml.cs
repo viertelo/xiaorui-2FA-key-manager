@@ -37,6 +37,7 @@ public partial class App : Application
         services.AddTransient<SecureAuthenticator_WinUI.ViewModels.LockScreenViewModel>();
         services.AddTransient<SecureAuthenticator_WinUI.ViewModels.TotpListViewModel>();
         services.AddTransient<SecureAuthenticator_WinUI.ViewModels.ShellViewModel>();
+        services.AddTransient<SecureAuthenticator_WinUI.ViewModels.SettingsViewModel>();
 
         return services.BuildServiceProvider();
     }

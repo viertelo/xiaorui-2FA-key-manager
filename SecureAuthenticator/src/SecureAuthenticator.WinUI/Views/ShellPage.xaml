@@ -1,0 +1,38 @@
+<Page
+    x:Class="SecureAuthenticator_WinUI.Views.ShellPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+
+    <Grid x:Name="RootGrid">
+        <NavigationView x:Name="NavView" 
+                        IsBackButtonVisible="Collapsed"
+                        PaneDisplayMode="Left"
+                        ItemInvoked="NavView_ItemInvoked"
+                        Loaded="NavView_Loaded">
+            
+            <NavigationView.MenuItems>
+                <NavigationViewItem Icon="List" Content="Authenticators" Tag="TotpList"/>
+            </NavigationView.MenuItems>
+
+            <NavigationView.PaneFooter>
+                <StackPanel Padding="16,0,16,16">
+                    <ComboBox x:Name="ThemeComboBox" 
+                              HorizontalAlignment="Stretch" 
+                              SelectedIndex="0" 
+                              SelectionChanged="ThemeComboBox_SelectionChanged">
+                        <ComboBoxItem Content="跟随系统" Tag="Default"/>
+                        <ComboBoxItem Content="浅色模式" Tag="Light"/>
+                        <ComboBoxItem Content="深色模式" Tag="Dark"/>
+                    </ComboBox>
+                </StackPanel>
+            </NavigationView.PaneFooter>
+            
+            <Frame x:Name="ContentFrame" Padding="0,0,0,0" />
+            
+        </NavigationView>
+    </Grid>
+</Page>

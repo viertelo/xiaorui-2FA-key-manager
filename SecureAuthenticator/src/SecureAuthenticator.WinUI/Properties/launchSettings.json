@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "SecureAuthenticator.WinUI (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "SecureAuthenticator.WinUI (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

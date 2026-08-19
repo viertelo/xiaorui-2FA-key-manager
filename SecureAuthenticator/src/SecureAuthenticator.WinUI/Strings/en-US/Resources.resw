@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="MainWindow_Title.Title" xml:space="preserve">
+    <value>Secure Authenticator</value>
+  </data>
+  <data name="Theme_System.Content" xml:space="preserve">
+    <value>System Default</value>
+  </data>
+  <data name="Theme_Light.Content" xml:space="preserve">
+    <value>Light Theme</value>
+  </data>
+  <data name="Theme_Dark.Content" xml:space="preserve">
+    <value>Dark Theme</value>
+  </data>
+  <data name="LockScreen_Password.Header" xml:space="preserve">
+    <value>Master Password</value>
+  </data>
+  <data name="TotpList_AddEntry.Content" xml:space="preserve">
+    <value>Add Entry</value>
+  </data>
+  <data name="TotpList_UriInput.PlaceholderText" xml:space="preserve">
+    <value>otpauth://totp/...</value>
+  </data>
+  <data name="LockScreen_Unlock" xml:space="preserve">
+    <value>Unlock Vault</value>
+  </data>
+  <data name="LockScreen_Initialize" xml:space="preserve">
+    <value>Initialize Vault</value>
+  </data>
+  <data name="LockScreen_Error_InvalidPassword" xml:space="preserve">
+    <value>Invalid Password.</value>
+  </data>
+  <data name="LockScreen_Error_EmptyPassword" xml:space="preserve">
+    <value>Password cannot be empty.</value>
+  </data>
+  <data name="LockScreen_Error_InitFailed" xml:space="preserve">
+    <value>Error initializing vault.</value>
+  </data>
+  <data name="TotpList_Error_InvalidUri" xml:space="preserve">
+    <value>Invalid TOTP URI format.</value>
+  </data>
+  <data name="TotpEntry_Error" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="TotpList_Error_FreeLimit" xml:space="preserve">
+    <value>Free version is limited to 10 entries. Please upgrade to Pro.</value>
+  </data>
+  <data name="TotpList_Error_Generic" xml:space="preserve">
+    <value>Error adding entry: {0}</value>
+  </data>
+  <data name="LockScreen_CreateMasterPassword" xml:space="preserve">
+    <value>Create your Master Password</value>
+  </data>
+  <data name="LockScreen_EnterMasterPassword" xml:space="preserve">
+    <value>Enter your Master Password</value>
+  </data>
+  <data name="LockScreen_CreateVault" xml:space="preserve">
+    <value>Create Vault</value>
+  </data>
+  <data name="LockScreen_FirstTimeSetupTip" xml:space="preserve">
+    <value>Please remember this password well, it cannot be recovered if lost!</value>
+  </data>
+  <data name="LockScreen_ConfirmMasterPassword" xml:space="preserve">
+    <value>Confirm Master Password</value>
+  </data>
+  <data name="LockScreen_Error_PasswordMismatch" xml:space="preserve">
+    <value>Passwords do not match.</value>
+  </data>
+  <data name="LockScreen_SecurityTip" xml:space="preserve">
+    <value>Data is securely stored locally. Please keep your master password safe, as the app does not provide password recovery. It is recommended to export backups regularly to prevent data loss.</value>
+  </data>
+</root>

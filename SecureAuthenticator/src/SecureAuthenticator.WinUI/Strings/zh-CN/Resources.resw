@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="MainWindow_Title.Title" xml:space="preserve">
+    <value>安全验证器 (Secure Authenticator)</value>
+  </data>
+  <data name="Theme_System.Content" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="Theme_Light.Content" xml:space="preserve">
+    <value>浅色模式</value>
+  </data>
+  <data name="Theme_Dark.Content" xml:space="preserve">
+    <value>深色模式</value>
+  </data>
+  <data name="LockScreen_Password.Header" xml:space="preserve">
+    <value>主密码</value>
+  </data>
+  <data name="TotpList_AddEntry.Content" xml:space="preserve">
+    <value>添加条目</value>
+  </data>
+  <data name="TotpList_UriInput.PlaceholderText" xml:space="preserve">
+    <value>输入 otpauth://totp/... 链接</value>
+  </data>
+  <data name="LockScreen_Unlock" xml:space="preserve">
+    <value>解锁金库</value>
+  </data>
+  <data name="LockScreen_Initialize" xml:space="preserve">
+    <value>初始化金库</value>
+  </data>
+  <data name="LockScreen_Error_InvalidPassword" xml:space="preserve">
+    <value>密码无效。</value>
+  </data>
+  <data name="LockScreen_Error_EmptyPassword" xml:space="preserve">
+    <value>密码不能为空。</value>
+  </data>
+  <data name="LockScreen_Error_InitFailed" xml:space="preserve">
+    <value>初始化金库失败。</value>
+  </data>
+  <data name="TotpList_Error_InvalidUri" xml:space="preserve">
+    <value>无效的 TOTP 链接格式。</value>
+  </data>
+  <data name="TotpEntry_Error" xml:space="preserve">
+    <value>错误</value>
+  </data>
+  <data name="TotpList_Error_FreeLimit" xml:space="preserve">
+    <value>免费版本最多仅支持 10 个条目。请升级到高级版。</value>
+  </data>
+  <data name="TotpList_Error_Generic" xml:space="preserve">
+    <value>添加条目出错: {0}</value>
+  </data>
+  <data name="LockScreen_CreateMasterPassword" xml:space="preserve">
+    <value>创建您的主密码</value>
+  </data>
+  <data name="LockScreen_EnterMasterPassword" xml:space="preserve">
+    <value>输入您的主密码</value>
+  </data>
+  <data name="LockScreen_CreateVault" xml:space="preserve">
+    <value>创建金库</value>
+  </data>
+  <data name="LockScreen_FirstTimeSetupTip" xml:space="preserve">
+    <value>请记牢此密码，一旦遗失将无法恢复！</value>
+  </data>
+  <data name="LockScreen_ConfirmMasterPassword" xml:space="preserve">
+    <value>确认主密码</value>
+  </data>
+  <data name="LockScreen_Error_PasswordMismatch" xml:space="preserve">
+    <value>两次输入的密码不一致。</value>
+  </data>
+  <data name="LockScreen_SecurityTip" xml:space="preserve">
+    <value>数据安全存储在本地。请妥善保存主密码，应用不提供密码找回功能。建议定期导出备份数据以防丢失。</value>
+  </data>
+</root>

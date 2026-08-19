@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SecureAuthenticator.Backup/SecureAuthenticator.Backup.csproj" />
+    <Project Path="src/SecureAuthenticator.BrowserHost/SecureAuthenticator.BrowserHost.csproj" />
+    <Project Path="src/SecureAuthenticator.Core/SecureAuthenticator.Core.csproj" />
+    <Project Path="src/SecureAuthenticator.Crypto/SecureAuthenticator.Crypto.csproj" />
+    <Project Path="src/SecureAuthenticator.License/SecureAuthenticator.License.csproj" />
+    <Project Path="src/SecureAuthenticator.Totp/SecureAuthenticator.Totp.csproj" />
+    <Project Path="src/SecureAuthenticator.Vault/SecureAuthenticator.Vault.csproj" />
+    <Project Path="src/SecureAuthenticator.WinUI/SecureAuthenticator.WinUI.csproj">
+      <Platform Project="x86" />
+    </Project>
+  </Folder>
+</Solution>

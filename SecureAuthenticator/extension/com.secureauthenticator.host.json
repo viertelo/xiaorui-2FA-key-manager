@@ -1,0 +1,9 @@
+{
+  "name": "com.secureauthenticator.host",
+  "description": "Secure Authenticator Native Messaging Host",
+  "path": "path_to_browser_host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://[EXTENSION_ID]/"
+  ]
+}

@@ -7,12 +7,12 @@
 - 主密码创建、解锁、锁定与修改；Argon2id + 随机 Vault 密钥 + AES-256-GCM。
 - SQLite 加密保存全部账号内容，包括服务名称、账号、密钥和验证码参数。
 - TOTP：SHA1 / SHA256 / SHA512，6 / 8 位，30 / 60 秒；倒计时、搜索、编辑、删除、置顶。
-- 手动输入、otpauth URI、二维码图片导入。
+- 手动输入、otpauth URI、二维码图片、CSV/TSV（包括 Bitwarden TOTP 列）、旧 Xiaorui .sav 导入。
 - 独立备份密码的 .sav 导出与原子合并恢复；重名或超限时整批取消。
 - Windows 锁屏／挂起锁定、系统空闲自动锁定、复制 30 秒后清理；保留用户随后复制的其它内容。
 - 浏览器扩展：用户点击后本地扫描当前可见页面二维码，经 Native Messaging 发送 URI，由桌面端确认后添加。
 - 原型数据库首次正确解锁时事务迁移；保留已有账号及密钥。
-- 系统／浅色／深色外观。
+- 系统／浅色／深色外观；提示自动关闭；设置页显示实际数据库路径。
 
 ## 运行
 
@@ -47,7 +47,7 @@ dotnet SecureAuthenticator/tests/SecureAuthenticator.Tests/bin/Release/net10.0/S
 
 ## 绿色版 ZIP
 
-`SecureAuthenticator/artifacts/SecureAuthenticator-0.2.0-win-x64-portable.zip`
+`SecureAuthenticator/artifacts/SecureAuthenticator-0.2.1-win-x64-portable.zip`
 
 完整解压后双击 `SecureAuthenticator.WinUI.exe`。绿色版通过 `portable.mode` 将数据和设置保存在程序旁的 `Data` 目录，不需要安装运行时。备份／升级前请关闭程序并保留 `Data`。
 
@@ -69,6 +69,8 @@ pwsh -File ./SecureAuthenticator/scripts/Package-Portable.ps1
 - [重构说明与开发指南](docs/DEVELOPMENT.md)
 - [浏览器安装与协议](docs/BROWSER.md)
 - [安全模型与存储格式](SECURITY.md)
+- [CSV 与旧备份导入](docs/IMPORT.md)
+- [本次安全复核](docs/SECURITY-REVIEW-2026-09-14.md)
 - 原始需求：[完整设计文档](Secure%20Authenticator%20—%20完整开发设计文档.md)
 
 尚未交付：许可证服务／Pro、摄像头扫描、浏览器取码与自动填充、签名 MSIX、扩展商店发行。浏览器 Chrome／Edge／Firefox 的安装与完整交互验收需要在各浏览器中执行，当前没有声称完成跨浏览器实测。

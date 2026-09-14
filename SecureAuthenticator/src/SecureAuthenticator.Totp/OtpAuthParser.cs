@@ -34,7 +34,7 @@ public static class OtpAuthParser
         !q.TryGetValue(name, out var s) ? fallback : int.TryParse(s, out int n) ? n : throw new FormatException("验证码参数无效。");
     public static void Validate(AuthenticatorEntry entry)
     {
-        if (string.IsNullOrWhiteSpace(entry.AccountName) || entry.AccountName.Length > 256 || entry.Issuer.Length > 256 ||
+        if (entry == null || entry.Issuer == null || entry.Secret == null || string.IsNullOrWhiteSpace(entry.AccountName) || entry.AccountName.Length > 256 || entry.Issuer.Length > 256 ||
             entry.Secret.Length > 2048 || entry.Algorithm is not ("SHA1" or "SHA256" or "SHA512") ||
             entry.Digits is not (6 or 8) || entry.Period is not (30 or 60))
             throw new FormatException("请检查账号、算法、位数和周期。");

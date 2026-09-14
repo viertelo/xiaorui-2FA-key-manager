@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using SecureAuthenticator.Core;
 using Microsoft.Data.Sqlite;
 using SecureAuthenticator.Core.Interfaces;
 using SecureAuthenticator.Core.Models;
@@ -55,7 +57,8 @@ public sealed class VaultService : IVaultService, IDisposable
         using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Header, Payload FROM SecureVault WHERE Id=1";
         using var r = cmd.ExecuteReader();
         if (!r.Read()) return null;
-        var header = JsonSerializer.Deserialize<VaultHeader>(r.GetString(0)) ?? throw new FormatException("Vault 格式无效。");
+        using var document = StrictJson.Parse(r.GetString(0));
+        var header = document.RootElement.Deserialize<VaultHeader>() ?? throw new FormatException("Vault 格式无效。");
         header.Validate();
         return (header, r.GetString(1));
     }
@@ -125,7 +128,8 @@ public sealed class VaultService : IVaultService, IDisposable
                     if (JsonSerializer.Serialize(current.Header) != JsonSerializer.Serialize(header)) return false;
                     candidate = Convert.FromBase64String(_crypto.Decrypt(header.WrappedKey, kek));
                     if (candidate.Length != 32) throw new FormatException("Vault 密钥无效。");
-                    ValidateEntries(Deserialize(_crypto.Decrypt(current.Payload, candidate)));
+                    var checkedEntries = Deserialize(_crypto.Decrypt(current.Payload, candidate));
+                    foreach (var entry in checkedEntries) entry.Secret = "";
                 }
                 SetKey(candidate); candidate = [];
                 return true;
@@ -184,8 +188,23 @@ public sealed class VaultService : IVaultService, IDisposable
                     using var tx = new WriteTransaction(c);
                     if (JsonSerializer.Serialize(Read(c)!.Value.Header) != JsonSerializer.Serialize(header))
                         throw new InvalidOperationException("Vault 已被修改，请重新解锁。");
-                    Execute(c, "UPDATE SecureVault SET Header=$p0 WHERE Id=1", JsonSerializer.Serialize(Header(newKek, salt, candidate)));
-                    tx.Commit();
+                    if (!CryptographicOperations.FixedTimeEquals(candidate, RequireKey()))
+                        throw new InvalidOperationException("Vault 已被修改，请重新解锁。");
+                    byte[] nextKey = RandomNumberGenerator.GetBytes(32);
+                    try
+                    {
+                        var entries = Load(c);
+                        try
+                        {
+                            Execute(c, "UPDATE SecureVault SET Header=$p0,Payload=$p1 WHERE Id=1",
+                                JsonSerializer.Serialize(Header(newKek, salt, nextKey)),
+                                _crypto.Encrypt(JsonSerializer.Serialize(entries), nextKey));
+                            tx.Commit();
+                            SetKey(nextKey); nextKey = [];
+                        }
+                        finally { foreach (var entry in entries) entry.Secret = ""; }
+                    }
+                    finally { _crypto.SecureClear(nextKey); }
                     return true;
                 }
             }
@@ -196,8 +215,13 @@ public sealed class VaultService : IVaultService, IDisposable
     private void SetKey(byte[] key) { if (_key != null) _crypto.SecureClear(_key); _key = key; }
     public void Lock() { lock (_sync) { _generation++; if (_key != null) _crypto.SecureClear(_key); _key = null; } }
     private byte[] RequireKey() => _key ?? throw new InvalidOperationException("Vault 已锁定。");
-    private static List<AuthenticatorEntry> Deserialize(string json) =>
-        JsonSerializer.Deserialize<List<AuthenticatorEntry>>(json) ?? throw new FormatException("账号数据无效。");
+    private static List<AuthenticatorEntry> Deserialize(string json)
+    {
+        using var document = StrictJson.Parse(json);
+        var entries = document.RootElement.Deserialize<List<AuthenticatorEntry>>() ?? throw new FormatException("账号数据无效。");
+        try { ValidateEntries(entries); return entries; }
+        catch { foreach (var entry in entries) if (entry != null) entry.Secret = ""; throw; }
+    }
     private static void ValidateEntries(List<AuthenticatorEntry> entries)
     {
         if (entries.Count > 10000 || entries.Any(e => e == null || e.Id <= 0) || entries.Select(e => e.Id).Distinct().Count() != entries.Count)
@@ -217,9 +241,13 @@ public sealed class VaultService : IVaultService, IDisposable
             RequireKey();
             using var c = Open(); using var tx = new WriteTransaction(c);
             var entries = Load(c);
-            change(entries); ValidateEntries(entries);
-            Execute(c, "UPDATE SecureVault SET Payload=$p0 WHERE Id=1", _crypto.Encrypt(JsonSerializer.Serialize(entries), RequireKey()));
-            tx.Commit();
+            try
+            {
+                change(entries); ValidateEntries(entries);
+                Execute(c, "UPDATE SecureVault SET Payload=$p0 WHERE Id=1", _crypto.Encrypt(JsonSerializer.Serialize(entries), RequireKey()));
+                tx.Commit();
+            }
+            finally { foreach (var entry in entries) entry.Secret = ""; }
         }
         return Task.CompletedTask;
     }
@@ -264,13 +292,13 @@ public sealed class VaultService : IVaultService, IDisposable
 }
 public sealed class VaultHeader
 {
-    public int Version { get; set; } = 2;
-    public string Kdf { get; set; } = "Argon2id";
-    public int MemoryKiB { get; set; } = 65536;
-    public int Iterations { get; set; } = 3;
-    public int Parallelism { get; set; } = 4;
-    public string Salt { get; set; } = "";
-    public string WrappedKey { get; set; } = "";
+    [JsonRequired] public int Version { get; set; } = 2;
+    [JsonRequired] public string Kdf { get; set; } = "Argon2id";
+    [JsonRequired] public int MemoryKiB { get; set; } = 65536;
+    [JsonRequired] public int Iterations { get; set; } = 3;
+    [JsonRequired] public int Parallelism { get; set; } = 4;
+    [JsonRequired] public string Salt { get; set; } = "";
+    [JsonRequired] public string WrappedKey { get; set; } = "";
     public void Validate()
     {
         if (Version != 2 || Kdf != "Argon2id" || MemoryKiB != 65536 || Iterations != 3 || Parallelism != 4 ||

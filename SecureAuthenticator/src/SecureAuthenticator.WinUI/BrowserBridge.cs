@@ -5,9 +5,9 @@ namespace SecureAuthenticator_WinUI;
 internal sealed class BrowserBridge : IDisposable
 {
     private readonly CancellationTokenSource _stop = new();
-    private readonly Func<BrowserRequest, Task<BrowserResponse>> _handler;
+    private readonly Func<BrowserRequest, CancellationToken, Task<BrowserResponse>> _handler;
     private readonly Task _loop;
-    public BrowserBridge(Func<BrowserRequest,Task<BrowserResponse>> handler)
+    public BrowserBridge(Func<BrowserRequest,CancellationToken,Task<BrowserResponse>> handler)
     { _handler = handler; _loop = Task.Run(Listen); }
     private async Task Listen()
     {
@@ -24,11 +24,15 @@ internal sealed class BrowserBridge : IDisposable
                 if (body == null) continue;
                 var request = JsonSerializer.Deserialize<BrowserRequest>(body, BrowserProtocol.JsonOptions);
                 var response = request == null ? new BrowserResponse(null, false, Error: "INVALID_REQUEST")
-                    : await _handler(request).WaitAsync(timeout.Token);
+                    : await _handler(request, timeout.Token).WaitAsync(timeout.Token);
                 await BrowserProtocol.WriteAsync(pipe, response, timeout.Token);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or JsonException or OperationCanceledException)
-            { /* Malformed or disconnected clients cannot terminate the listener. */ }
+            {
+                if (_stop.IsCancellationRequested) break;
+                try { await Task.Delay(250, _stop.Token); }
+                catch (OperationCanceledException) { break; }
+            }
         }
     }
     public void Dispose() { _stop.Cancel(); }

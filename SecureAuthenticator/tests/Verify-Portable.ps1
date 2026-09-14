@@ -1,4 +1,4 @@
-param([string]$ZipPath = (Join-Path $PSScriptRoot '../artifacts/SecureAuthenticator-0.2.0-win-x64-portable.zip'))
+param([string]$ZipPath = (Join-Path $PSScriptRoot '../artifacts/SecureAuthenticator-0.2.1-win-x64-portable.zip'))
 $ErrorActionPreference = 'Stop'
 $zip = (Resolve-Path -LiteralPath $ZipPath).Path
 $root = Join-Path (Split-Path $zip -Parent) ('portable-verify-' + [Guid]::NewGuid().ToString('N'))
@@ -15,6 +15,7 @@ try {
     if (-not (Test-Path -LiteralPath $dataFile)) { throw 'Portable app did not initialize its local Data directory.' }
     Write-Output "PASS: extracted portable app stays running (PID $($process.Id))"
     Write-Output "PASS: vault initialized beside executable: $dataFile"
+    & (Join-Path $PSScriptRoot 'Verify-BrowserHost.ps1') -HostPath (Join-Path $package 'BrowserHost/SecureAuthenticator.BrowserHost.exe')
     Write-Output "Verified extraction: $package"
 } finally {
     if (-not $process.HasExited) {

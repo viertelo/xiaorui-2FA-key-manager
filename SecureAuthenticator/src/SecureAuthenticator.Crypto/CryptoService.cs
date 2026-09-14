@@ -11,13 +11,21 @@ public sealed class CryptoService : ICryptoService
         if (password.Length > 1024) throw new ArgumentException("密码过长。");
         salt ??= RandomNumberGenerator.GetBytes(32);
         if (salt.Length is not (16 or 32)) throw new FormatException("KDF Salt 无效。");
+        return (await DeriveCompatibleKeyAsync(password, salt, 65536, 3, 4), salt);
+    }
+    // Bounded legacy parameters are accepted only for reading existing backups.
+    public static async Task<byte[]> DeriveCompatibleKeyAsync(string password, byte[] salt, int memory, int iterations, int parallelism)
+    {
+        if (password.Length > 1024 || salt.Length is not (16 or 32) ||
+            memory is < 8192 or > 262144 || iterations is < 1 or > 10 || parallelism is < 1 or > 8)
+            throw new FormatException("不支持的备份密码或 KDF 参数。");
         var bytes = Encoding.UTF8.GetBytes(password);
         try
         {
-            using var argon = new Argon2id(bytes) { Salt = salt, DegreeOfParallelism = 4, Iterations = 3, MemorySize = 65536 };
-            return (await argon.GetBytesAsync(32), salt);
+            using var argon = new Argon2id(bytes) { Salt = salt, DegreeOfParallelism = parallelism, Iterations = iterations, MemorySize = memory };
+            return await argon.GetBytesAsync(32);
         }
-        finally { SecureClear(bytes); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
     }
     public string Encrypt(string plaintext, byte[] key)
     {

@@ -1,0 +1,17 @@
+{
+  "format": "SECURE_AUTHENTICATOR_BACKUP",
+  "version": 1,
+  "createdAt": "2026-09-14T13:25:24.677Z",
+  "kdf": {
+    "iterations": 2,
+    "memory": 16384,
+    "parallelism": 1,
+    "hashLength": 32,
+    "salt": "NqQ/hff8x1u5Kb6Gg4VPjA=="
+  },
+  "encrypted": {
+    "ciphertext": "VPNcwyU8zYA/vcQ9KeMOaa9IR1blMhuY8fdRQY5CQSIdrCA3adpED0zMQ+OAMFW551W6fKaVEoseZ84JEOS7Fc0oPtgm1h3r7l+e8TYPlW7j5yUyw6L/ltgxQ+Jq87P9zH66MyJ+Z/1MRibnqdo80N/BDP8l778FPLbblxCW8SZmb2CCQjX2SN7jtVmldY9WJkXolsCCMECA4NZ7MCXQYyOK3WAfp2sSuSCk4dz7D0ZGnyf0S3VuLaX9rmgTFi30acyFM/fJiwrFn3o3yuTmTC3Exz2bLAFdqK0Dogf4dBbq5BptJ0AZGDjK",
+    "nonce": "m/kixPA+0Y3w73Xl",
+    "authTag": "rmrmGKubpY9+4oH3gMd63A=="
+  }
+}

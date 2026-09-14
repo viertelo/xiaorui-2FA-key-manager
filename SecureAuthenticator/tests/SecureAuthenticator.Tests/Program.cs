@@ -101,7 +101,25 @@ try
     Check(!await vault.UnlockAsync("wrong-password"), "wrong master password rejected");
     Check(await vault.UnlockAsync(password), "unlock succeeds");
     Check(!await vault.ChangeMasterPasswordAsync("wrong-password", newPassword), "password change authenticates old password");
-    Check(await vault.ChangeMasterPasswordAsync(password, newPassword), "password rewrap succeeds");
+    byte[] capturedKey;
+    using (var capture = new SqliteConnection("Data Source=" + db))
+    {
+        capture.Open(); using var cmd = capture.CreateCommand();
+        cmd.CommandText = "SELECT Header FROM SecureVault WHERE Id=1";
+        var oldHeader = JsonSerializer.Deserialize<VaultHeader>((string)cmd.ExecuteScalar()!)!;
+        var (oldKek, _) = await crypto.DeriveKeyAsync(password, Convert.FromBase64String(oldHeader.Salt));
+        try { capturedKey = Convert.FromBase64String(crypto.Decrypt(oldHeader.WrappedKey, oldKek)); }
+        finally { crypto.SecureClear(oldKek); }
+    }
+    Check(await vault.ChangeMasterPasswordAsync(password, newPassword), "password change rotates data key");
+    using (var capture = new SqliteConnection("Data Source=" + db))
+    {
+        capture.Open(); using var cmd = capture.CreateCommand();
+        cmd.CommandText = "SELECT Payload FROM SecureVault WHERE Id=1";
+        string nextPayload = (string)cmd.ExecuteScalar()!;
+        await Reject(() => { crypto.Decrypt(nextPayload, capturedKey); return Task.CompletedTask; }, "captured old data key cannot decrypt new payload");
+    }
+    crypto.SecureClear(capturedKey);
     vault.Lock();
     Check(!await vault.UnlockAsync(password) && await vault.UnlockAsync(newPassword), "only new password unlocks");
     Check((await vault.GetEntriesAsync()).Single().Secret == row.Secret, "password change preserves entries");
@@ -130,6 +148,47 @@ try
     await target.InitializeAsync(); await target.SetupVaultAsync(newPassword); await target.ImportEntriesAsync(restored);
     Check((await target.GetEntriesAsync()).Count() == 10, "backup restored into separate vault");
 
+    var csv = CsvImportService.Parse("issuer,account,secret,algorithm,digits,period\r\nExample,test@example.test,JBSWY3DPEHPK3PXP,SHA-512,8,60");
+    Check(csv.Entries.Single() is { Algorithm: "SHA512", Digits: 8, Period: 60 }, "generic CSV parameters preserved");
+    var quoted = CsvImportService.Parse("issuer,account,secret\n\"Service, \"\"Quoted\"\"\",\"line1\nline2\",JBSWY3DPEHPK3PXP");
+    Check(quoted.Entries[0].Issuer == "Service, \"Quoted\"" && quoted.Entries[0].AccountName == "line1\nline2", "CSV quoted comma, newline and escaped quote");
+    Check(CsvImportService.Parse("\uFEFF服务;账号;密钥\n测试;user;JBSWY3DPEHPK3PXP").Entries.Count == 1, "Chinese headers and semicolon");
+    Check(CsvImportService.Parse("issuer\taccount\tsecret\nTest\tuser\tJBSWY3DPEHPK3PXP").Entries.Count == 1, "TSV import");
+    var bw = CsvImportService.Parse("name,login_username,login_password,login_totp\nExample,user,not-imported,JBSWY3DPEHPK3PXP\nNoOTP,user,not-imported,");
+    Check(bw.Entries.Count == 1 && bw.SkippedRows == 1, "Bitwarden columns skip records without TOTP");
+    var uriCsv = CsvImportService.Parse("otpauth\notpauth://totp/Test:user?secret=JBSWY3DPEHPK3PXP&issuer=Test&algorithm=SHA256&digits=8&period=60");
+    Check(uriCsv.Entries[0] is { Algorithm: "SHA256", Digits: 8, Period: 60 }, "URI column retained");
+    foreach (string bad in new[] {
+        "issuer,account,secret\nTest,user,INVALID!-PRIVATE",
+        "issuer,account,secret\nTest,user,JBSWY3DPEHPK3PXP,extra",
+        "issuer,account,secret\nTest,user,\"unterminated",
+        "issuer,account,secret,secret_key\nTest,user,JBSWY3DPEHPK3PXP,JBSWY3DPEHPK3PXP",
+        "issuer,account,secret,period\nTest,user,JBSWY3DPEHPK3PXP,15",
+        "issuer,account,secret\nTest,,JBSWY3DPEHPK3PXP",
+        "uri,digits\notpauth://totp/user?secret=JBSWY3DPEHPK3PXP,8",
+        "name,login_totp\nTest," })
+        await Reject(() => { CsvImportService.Parse(bad); return Task.CompletedTask; }, "malformed or ambiguous CSV rejected");
+    try { CsvImportService.Parse("issuer,account,secret\nTest,user,INVALID!-PRIVATE"); }
+    catch (FormatException ex) { Check(!ex.Message.Contains("INVALID!-PRIVATE"), "CSV errors redact source values"); }
+    byte[] utf16 = [0xff, 0xfe, .. Encoding.Unicode.GetBytes("服务,账号,密钥")];
+    Check(await ImportFile.ReadAsync(new MemoryStream(utf16)) == "服务,账号,密钥", "UTF16 BOM import");
+    await Reject(() => ImportFile.ReadAsync(new MemoryStream([0xff, 0x00])), "invalid UTF8 rejected");
+    await Reject(() => ImportFile.ReadAsync(new MemoryStream(new byte[ImportFile.MaximumBytes + 1])), "bounded import stream");
+    await Reject(() => backup.ImportAsync(exported.Replace("\"Version\": 1", "\"Version\": 1, \"version\": 9"), password), "duplicate JSON fields rejected");
+    await Reject(() => backup.ImportAsync(exported.Replace("\"Version\": 1,", ""), password), "missing backup version rejected");
+    var legacyFixture = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "xiaorui-v1.json"));
+    var interop = await backup.ImportAsync(legacyFixture, "测试-interop-password-2026");
+    Check(interop.Count == 1 && interop[0] is { Issuer: "Interop Test", AccountName: "synthetic@example.test", Secret: "JBSWY3DPEHPK3PXP", Algorithm: "SHA512", Digits: 8, Period: 60, Favorite: true }, "original TypeScript backup decrypted by C# with Unicode password");
+    await Reject(() => backup.ImportAsync(legacyFixture, "wrong-password"), "old backup wrong password rejected");
+    await Reject(() => backup.ImportAsync(legacyFixture.Replace("\"memory\": 16384", "\"memory\": 2147483647"), password), "hostile old KDF rejected before allocation");
+    await Reject(() => backup.ImportAsync(legacyFixture.Replace("\"version\": 1", "\"version\": 2"), password), "unknown old version rejected");
+    var oldCorrupt = System.Text.Json.Nodes.JsonNode.Parse(legacyFixture)!;
+    byte[] oldCipher = Convert.FromBase64String(oldCorrupt["encrypted"]!["ciphertext"]!.GetValue<string>());
+    oldCipher[0] ^= 1; oldCorrupt["encrypted"]!["ciphertext"] = Convert.ToBase64String(oldCipher);
+    await Reject(() => backup.ImportAsync(oldCorrupt.ToJsonString(), "测试-interop-password-2026"), "old backup tamper rejected");
+    using var interopVault = new VaultService(crypto, Path.Combine(root, "interop.db"));
+    await interopVault.InitializeAsync(); await interopVault.SetupVaultAsync(password); await interopVault.ImportEntriesAsync(interop);
+    interopVault.Lock(); Check(await interopVault.UnlockAsync(password) && (await interopVault.GetEntriesAsync()).Single().Period == 60, "old backup migrated into new encrypted vault");
     // Legacy migration fixture matches the original Configs/Entries schema.
     string legacyPath = Path.Combine(root, "legacy.db");
     var (legacyKey, legacySalt) = await crypto.DeriveKeyAsync(password, RandomNumberGenerator.GetBytes(16));

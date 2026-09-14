@@ -18,7 +18,7 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         string suffix = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(SecureAuthenticator.Core.AppPaths.VaultPath)));
+            System.Text.Encoding.UTF8.GetBytes(SecureAuthenticator.Core.BrowserProtocol.PipeName)));
         _instance = new Mutex(true, @"Local\SecureAuthenticator-" + suffix, out bool created);
         if (!created) { Exit(); return; }
         MainWindow = new MainWindow();

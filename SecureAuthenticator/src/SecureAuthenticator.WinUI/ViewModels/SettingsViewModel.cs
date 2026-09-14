@@ -12,19 +12,19 @@ public partial class SettingsViewModel : ObservableObject
     private readonly IVaultService _vaultService;
 
     [ObservableProperty]
-    private string _currentPassword = string.Empty;
+    public partial string CurrentPassword { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string _newPassword = string.Empty;
+    public partial string NewPassword { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string _confirmNewPassword = string.Empty;
+    public partial string ConfirmNewPassword { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string _errorMessage = string.Empty;
+    public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string _successMessage = string.Empty;
+    public partial string SuccessMessage { get; set; } = string.Empty;
 
     public SettingsViewModel(IVaultService vaultService)
     {

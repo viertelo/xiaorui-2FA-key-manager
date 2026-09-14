@@ -11,8 +11,8 @@ public sealed partial class TotpListPage : Page
 
     public TotpListPage()
     {
-        this.InitializeComponent();
         ViewModel = App.Services.GetRequiredService<TotpListViewModel>();
+        this.InitializeComponent();
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)

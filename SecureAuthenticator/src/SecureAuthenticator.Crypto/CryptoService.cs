@@ -1,111 +1,50 @@
-using System;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Tasks;
 using Konscious.Security.Cryptography;
 using SecureAuthenticator.Core.Interfaces;
-
 namespace SecureAuthenticator.Crypto;
-
-public class CryptoService : ICryptoService
+public sealed class CryptoService : ICryptoService
 {
-    private const int SaltSize = 16;
-    private const int NonceSize = 12;
-    private const int TagSize = 16;
-    
-    // Argon2id parameters
-    private const int Argon2DegreeOfParallelism = 4; // 4 threads
-    private const int Argon2Iterations = 3; 
-    private const int Argon2MemorySize = 65536; // 64 MB
-
+    // v1/v2 KDF contract: Argon2id, 64 MiB, 3 passes, 4 lanes, 32-byte key.
     public async Task<(byte[] Key, byte[] Salt)> DeriveKeyAsync(string password, byte[]? salt = null)
     {
-        if (salt == null)
+        if (password.Length > 1024) throw new ArgumentException("密码过长。");
+        salt ??= RandomNumberGenerator.GetBytes(32);
+        if (salt.Length is not (16 or 32)) throw new FormatException("KDF Salt 无效。");
+        var bytes = Encoding.UTF8.GetBytes(password);
+        try
         {
-            salt = new byte[SaltSize];
-            RandomNumberGenerator.Fill(salt);
+            using var argon = new Argon2id(bytes) { Salt = salt, DegreeOfParallelism = 4, Iterations = 3, MemorySize = 65536 };
+            return (await argon.GetBytesAsync(32), salt);
         }
-
-        var passwordBytes = Encoding.UTF8.GetBytes(password);
-        
-        using var argon2 = new Argon2id(passwordBytes)
-        {
-            DegreeOfParallelism = Argon2DegreeOfParallelism,
-            Iterations = Argon2Iterations,
-            MemorySize = Argon2MemorySize,
-            Salt = salt
-        };
-
-        var key = await argon2.GetBytesAsync(32); // 256 bits
-
-        SecureClear(passwordBytes); // Best effort clear
-
-        return (key, salt);
+        finally { SecureClear(bytes); }
     }
-
     public string Encrypt(string plaintext, byte[] key)
     {
-        if (key.Length != 32) throw new ArgumentException("Key must be 32 bytes for AES-256");
-
-        var plaintextBytes = Encoding.UTF8.GetBytes(plaintext);
-        
-        byte[] nonce = new byte[NonceSize];
-        RandomNumberGenerator.Fill(nonce);
-
-        byte[] ciphertext = new byte[plaintextBytes.Length];
-        byte[] tag = new byte[TagSize];
-
-#pragma warning disable SYSLIB0053 // AesGcm taking key only is preferred, but for compatibility if it warns
-        using (var aesGcm = new AesGcm(key))
-#pragma warning restore SYSLIB0053
+        byte[] plain = Encoding.UTF8.GetBytes(plaintext);
+        try
         {
-            aesGcm.Encrypt(nonce, plaintextBytes, ciphertext, tag);
+            byte[] envelope = new byte[28 + plain.Length];
+            RandomNumberGenerator.Fill(envelope.AsSpan(0, 12));
+            using var aes = new AesGcm(key, 16);
+            aes.Encrypt(envelope.AsSpan(0, 12), plain, envelope.AsSpan(28), envelope.AsSpan(12, 16));
+            return Convert.ToBase64String(envelope);
         }
-
-        // Combine into a single envelope: [Nonce (12)] + [Tag (16)] + [Ciphertext (...)]
-        byte[] envelope = new byte[NonceSize + TagSize + ciphertext.Length];
-        Buffer.BlockCopy(nonce, 0, envelope, 0, NonceSize);
-        Buffer.BlockCopy(tag, 0, envelope, NonceSize, TagSize);
-        Buffer.BlockCopy(ciphertext, 0, envelope, NonceSize + TagSize, ciphertext.Length);
-
-        return Convert.ToBase64String(envelope);
+        finally { SecureClear(plain); }
     }
-
     public string Decrypt(string encryptedEnvelope, byte[] key)
     {
-        if (key.Length != 32) throw new ArgumentException("Key must be 32 bytes for AES-256");
-
+        if (encryptedEnvelope.Length > 16 * 1024 * 1024) throw new FormatException("加密数据过大。");
         byte[] envelope = Convert.FromBase64String(encryptedEnvelope);
-        if (envelope.Length < NonceSize + TagSize)
+        if (envelope.Length < 28) throw new CryptographicException("加密数据无效。");
+        byte[] plain = new byte[envelope.Length - 28];
+        try
         {
-            throw new CryptographicException("Invalid encrypted payload size.");
+            using var aes = new AesGcm(key, 16);
+            aes.Decrypt(envelope.AsSpan(0, 12), envelope.AsSpan(28), envelope.AsSpan(12, 16), plain);
+            return Encoding.UTF8.GetString(plain);
         }
-
-        byte[] nonce = new byte[NonceSize];
-        byte[] tag = new byte[TagSize];
-        byte[] ciphertext = new byte[envelope.Length - NonceSize - TagSize];
-
-        Buffer.BlockCopy(envelope, 0, nonce, 0, NonceSize);
-        Buffer.BlockCopy(envelope, NonceSize, tag, 0, TagSize);
-        Buffer.BlockCopy(envelope, NonceSize + TagSize, ciphertext, 0, ciphertext.Length);
-
-        byte[] plaintextBytes = new byte[ciphertext.Length];
-
-#pragma warning disable SYSLIB0053
-        using (var aesGcm = new AesGcm(key))
-#pragma warning restore SYSLIB0053
-        {
-            aesGcm.Decrypt(nonce, ciphertext, tag, plaintextBytes);
-        }
-
-        return Encoding.UTF8.GetString(plaintextBytes);
+        finally { SecureClear(plain); }
     }
-
-    public void SecureClear(byte[] data)
-    {
-        if (data != null)
-        {
-            Array.Clear(data, 0, data.Length);
-        }
-    }
+    public void SecureClear(byte[] data) => CryptographicOperations.ZeroMemory(data);
 }

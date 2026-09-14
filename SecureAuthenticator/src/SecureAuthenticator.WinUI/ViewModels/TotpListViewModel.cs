@@ -20,16 +20,16 @@ public partial class TotpEntryViewModel : ObservableObject
     private readonly byte[] _key;
 
     [ObservableProperty]
-    private string _issuer;
+    public partial string Issuer { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string _accountName;
+    public partial string AccountName { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string _currentCode = string.Empty;
+    public partial string CurrentCode { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool _isEditing;
+    public partial bool IsEditing { get; set; }
 
     public bool IsNotEditing => !IsEditing;
 
@@ -43,8 +43,8 @@ public partial class TotpEntryViewModel : ObservableObject
         _key = key;
         _vaultService = vaultService;
 
-        _issuer = model.Issuer;
-        _accountName = model.AccountName;
+        Issuer = model.Issuer;
+        AccountName = model.AccountName;
         
         UpdateCode();
     }
@@ -98,16 +98,16 @@ public partial class TotpListViewModel : ObservableObject
     public ObservableCollection<TotpEntryViewModel> Entries { get; } = new();
 
     [ObservableProperty]
-    private int _remainingSeconds;
+    public partial int RemainingSeconds { get; set; }
 
     [ObservableProperty]
-    private string _newUri = string.Empty;
+    public partial string NewUri { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string _errorMessage = string.Empty;
+    public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private Microsoft.UI.Xaml.Media.SolidColorBrush _progressColor;
+    public partial Microsoft.UI.Xaml.Media.SolidColorBrush ProgressColor { get; set; }
 
     public TotpListViewModel(IVaultService vaultService, ITotpGenerator totpGenerator, ICryptoService cryptoService, ILicenseClient licenseClient)
     {

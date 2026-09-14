@@ -8,7 +8,8 @@
     <Project Path="src/SecureAuthenticator.Totp/SecureAuthenticator.Totp.csproj" />
     <Project Path="src/SecureAuthenticator.Vault/SecureAuthenticator.Vault.csproj" />
     <Project Path="src/SecureAuthenticator.WinUI/SecureAuthenticator.WinUI.csproj">
-      <Platform Project="x86" />
+      <Platform Project="x64" />
     </Project>
   </Folder>
+  <Folder Name="/tests/"><Project Path="tests/SecureAuthenticator.Tests/SecureAuthenticator.Tests.csproj" /></Folder>
 </Solution>

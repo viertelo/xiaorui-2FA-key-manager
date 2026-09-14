@@ -250,3 +250,12 @@ paket-files/
 # JetBrains Rider
 .idea/
 *.sln.iml
+
+# Authenticator local data and generated output
+*.db
+*.db-shm
+*.db-wal
+*.sav
+SecureAuthenticator/publish_output/
+
+SecureAuthenticator/src/SecureAuthenticator.WinUI/screenshot.png

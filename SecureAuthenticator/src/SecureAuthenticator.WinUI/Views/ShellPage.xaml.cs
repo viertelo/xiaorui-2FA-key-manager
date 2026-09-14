@@ -12,8 +12,8 @@ public sealed partial class ShellPage : Page
 
     public ShellPage()
     {
-        this.InitializeComponent();
         ViewModel = App.GetService<ShellViewModel>();
+        this.InitializeComponent();
     }
 
     private void NavView_Loaded(object sender, RoutedEventArgs e)

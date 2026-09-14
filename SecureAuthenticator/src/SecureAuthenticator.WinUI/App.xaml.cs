@@ -1,60 +1,28 @@
-using System;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
-using SecureAuthenticator.Core.Interfaces;
 using SecureAuthenticator.Crypto;
-using SecureAuthenticator.License;
-using SecureAuthenticator.Totp;
 using SecureAuthenticator.Vault;
-using SecureAuthenticator_WinUI.ViewModels;
-
+using SecureAuthenticator.Backup;
 namespace SecureAuthenticator_WinUI;
-
 public partial class App : Application
 {
-    private Window? _window;
-    
-    public static IServiceProvider Services { get; private set; } = null!;
     public static MainWindow? MainWindow { get; private set; }
-
+    public static CryptoService Crypto { get; } = new();
+    public static VaultService Vault { get; } = new(Crypto, SecureAuthenticator.Core.AppPaths.VaultPath);
+    public static BackupService Backup { get; } = new(Crypto);
+    private Mutex? _instance;
     public App()
     {
-        Services = ConfigureServices();
         InitializeComponent();
+        UnhandledException += (_, _) => Vault.Lock();
     }
-
-    private static IServiceProvider ConfigureServices()
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var services = new ServiceCollection();
-
-        // Core Services
-        services.AddSingleton<ICryptoService, CryptoService>();
-        services.AddSingleton<IVaultService, VaultService>();
-        services.AddSingleton<ITotpGenerator, TotpGenerator>();
-        services.AddSingleton<ILicenseClient, MockLicenseClient>();
-
-        // ViewModels
-        services.AddTransient<SecureAuthenticator_WinUI.ViewModels.LockScreenViewModel>();
-        services.AddTransient<SecureAuthenticator_WinUI.ViewModels.TotpListViewModel>();
-        services.AddTransient<SecureAuthenticator_WinUI.ViewModels.ShellViewModel>();
-        services.AddTransient<SecureAuthenticator_WinUI.ViewModels.SettingsViewModel>();
-
-        return services.BuildServiceProvider();
-    }
-
-    public static T GetService<T>() where T : class
-    {
-        if (Services.GetService(typeof(T)) is not T service)
-        {
-            throw new ArgumentException($"{typeof(T)} needs to be registered in ConfigureServices.");
-        }
-        return service;
-    }
-
-    protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
-    {
-        _window = new MainWindow();
-        MainWindow = _window as MainWindow;
-        _window.Activate();
+        string suffix = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(SecureAuthenticator.Core.AppPaths.VaultPath)));
+        _instance = new Mutex(true, @"Local\SecureAuthenticator-" + suffix, out bool created);
+        if (!created) { Exit(); return; }
+        MainWindow = new MainWindow();
+        MainWindow.Closed += (_, _) => { Vault.Dispose(); _instance.Dispose(); };
+        MainWindow.Activate();
     }
 }

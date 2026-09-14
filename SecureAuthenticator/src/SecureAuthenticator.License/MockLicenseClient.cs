@@ -1,25 +1,9 @@
-using System.Threading.Tasks;
 using SecureAuthenticator.Core.Interfaces;
-
 namespace SecureAuthenticator.License;
-
-public class MockLicenseClient : ILicenseClient
+// Compatibility shim for the archived prototype. Production builds provide Free only.
+[Obsolete("Activation is not connected. Do not use test license keys.")]
+public sealed class MockLicenseClient : ILicenseClient
 {
-    private bool _isPro = false;
-    
-    public Task<bool> IsProActiveAsync()
-    {
-        // For testing, default to free tier (false)
-        return Task.FromResult(_isPro);
-    }
-
-    public Task<bool> ActivateProAsync(string licenseKey)
-    {
-        if (licenseKey == "PRO-TEST-KEY")
-        {
-            _isPro = true;
-            return Task.FromResult(true);
-        }
-        return Task.FromResult(false);
-    }
+    public Task<bool> IsProActiveAsync() => Task.FromResult(false);
+    public Task<bool> ActivateProAsync(string licenseKey) => Task.FromResult(false);
 }

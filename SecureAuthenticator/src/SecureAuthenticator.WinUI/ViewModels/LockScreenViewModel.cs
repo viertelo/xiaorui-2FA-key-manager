@@ -11,37 +11,37 @@ public partial class LockScreenViewModel : ObservableObject
     private readonly IVaultService _vaultService;
 
     [ObservableProperty]
-    private string _password = string.Empty;
+    public partial string Password { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string _errorMessage = string.Empty;
+    public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private bool _isFirstTimeSetup;
+    public partial bool IsFirstTimeSetup { get; set; }
 
     [ObservableProperty]
-    private string _headerMessage = Localizer.GetString("LockScreen_EnterMasterPassword");
+    public partial string HeaderMessage { get; set; } = Localizer.GetString("LockScreen_EnterMasterPassword");
 
     [ObservableProperty]
-    private string _buttonText = Localizer.GetString("LockScreen_Unlock");
+    public partial string ButtonText { get; set; } = Localizer.GetString("LockScreen_Unlock");
 
     [ObservableProperty]
-    private string _confirmPassword = string.Empty;
+    public partial string ConfirmPassword { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private Microsoft.UI.Xaml.Visibility _firstTimeSetupVisibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+    public partial Microsoft.UI.Xaml.Visibility FirstTimeSetupVisibility { get; set; } = Microsoft.UI.Xaml.Visibility.Collapsed;
 
     [ObservableProperty]
-    private string _passwordHeader = Localizer.GetString("LockScreen_Password");
+    public partial string PasswordHeader { get; set; } = Localizer.GetString("LockScreen_Password");
 
     [ObservableProperty]
-    private string _confirmPasswordHeader = Localizer.GetString("LockScreen_ConfirmMasterPassword");
+    public partial string ConfirmPasswordHeader { get; set; } = Localizer.GetString("LockScreen_ConfirmMasterPassword");
 
     [ObservableProperty]
-    private string _firstTimeSetupTip = Localizer.GetString("LockScreen_FirstTimeSetupTip");
+    public partial string FirstTimeSetupTip { get; set; } = Localizer.GetString("LockScreen_FirstTimeSetupTip");
 
     [ObservableProperty]
-    private string _securityTip = Localizer.GetString("LockScreen_SecurityTip");
+    public partial string SecurityTip { get; set; } = Localizer.GetString("LockScreen_SecurityTip");
 
     public LockScreenViewModel(IVaultService vaultService)
     {

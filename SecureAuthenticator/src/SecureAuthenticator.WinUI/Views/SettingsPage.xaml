@@ -14,30 +14,30 @@
             <!-- 修改主密码部分 -->
             <StackPanel Spacing="16">
                 <TextBlock Text="修改主密码" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <TextBlock Text="主密码用于加密您的所有验证器数据。更改密码后，旧密码将无法找回，请牢记您的新密码。" 
+                <TextBlock Text="主密码用于加密您的所有验证器数据。更改密码后，旧密码将无法找回，请牢记您的新密码。"
                            TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-                <PasswordBox Header="当前密码" 
-                             Password="{x:Bind ViewModel.CurrentPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
-                             Width="300" HorizontalAlignment="Left" />
-                
-                <PasswordBox Header="新密码" 
-                             Password="{x:Bind ViewModel.NewPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
-                             Width="300" HorizontalAlignment="Left" />
-                
-                <PasswordBox Header="确认新密码" 
-                             Password="{x:Bind ViewModel.ConfirmNewPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
+                <PasswordBox x:Name="CurrentPasswordBox" Header="当前密码"
+                             PasswordChanged="CurrentPasswordBox_PasswordChanged"
                              Width="300" HorizontalAlignment="Left" />
 
-                <Button Content="修改密码" 
-                        Command="{x:Bind ViewModel.ChangePasswordCommand}" 
+                <PasswordBox x:Name="NewPasswordBox" Header="新密码"
+                             PasswordChanged="NewPasswordBox_PasswordChanged"
+                             Width="300" HorizontalAlignment="Left" />
+
+                <PasswordBox x:Name="ConfirmNewPasswordBox" Header="确认新密码"
+                             PasswordChanged="ConfirmNewPasswordBox_PasswordChanged"
+                             Width="300" HorizontalAlignment="Left" />
+
+                <Button Content="修改密码"
+                        Command="{x:Bind ViewModel.ChangePasswordCommand}"
                         Style="{StaticResource AccentButtonStyle}"
                         Width="120" HorizontalAlignment="Left" />
 
-                <TextBlock Text="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}" 
+                <TextBlock Text="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
                            Foreground="Red" TextWrapping="Wrap" />
-                
-                <TextBlock Text="{x:Bind ViewModel.SuccessMessage, Mode=OneWay}" 
+
+                <TextBlock Text="{x:Bind ViewModel.SuccessMessage, Mode=OneWay}"
                            Foreground="Green" TextWrapping="Wrap" />
             </StackPanel>
 
@@ -46,10 +46,10 @@
             <!-- 个性化设置部分 -->
             <StackPanel Spacing="16">
                 <TextBlock Text="个性化" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <ComboBox x:Name="ThemeComboBox" 
+                <ComboBox x:Name="ThemeComboBox"
                           Header="应用主题"
                           Width="300" HorizontalAlignment="Left"
-                          SelectedIndex="0" 
+                          SelectedIndex="0"
                           SelectionChanged="ThemeComboBox_SelectionChanged">
                     <ComboBoxItem Content="跟随系统" Tag="Default"/>
                     <ComboBoxItem Content="浅色模式" Tag="Light"/>

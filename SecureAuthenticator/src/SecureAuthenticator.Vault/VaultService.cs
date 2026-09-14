@@ -1,242 +1,280 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using SecureAuthenticator.Core.Interfaces;
 using SecureAuthenticator.Core.Models;
+using SecureAuthenticator.Totp;
 
 namespace SecureAuthenticator.Vault;
 
-public class VaultService : IVaultService
+public sealed class VaultService : IVaultService, IDisposable
 {
-    private readonly string _dbPath;
-    private VaultDbContext? _dbContext;
-    private readonly ICryptoService _cryptoService;
-
-    private const string CanaryKey = "VaultCanary";
-    private const string CanaryPlaintext = "SECURE_AUTHENTICATOR_CANARY";
-    private const string SaltKey = "MasterSalt";
-    
-    private byte[]? _unlockedKey;
-
-    public bool IsUnlocked => _unlockedKey != null;
-    
-    public byte[]? GetEncryptionKey() => _unlockedKey;
-
-    public VaultService(ICryptoService cryptoService)
+    private readonly ICryptoService _crypto;
+    private readonly string _path;
+    private readonly object _sync = new();
+    private byte[]? _key;
+    private int _generation;
+    public bool IsUnlocked { get { lock (_sync) return _key != null; } }
+    public VaultService(ICryptoService crypto, string? path = null)
     {
-        _cryptoService = cryptoService;
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        _dbPath = Path.Combine(appData, "SecureAuthenticator", "vault.db");
+        _crypto = crypto;
+        _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SecureAuthenticator", "vault.db");
     }
-
-    public async Task InitializeAsync()
+    private SqliteConnection Open()
     {
-        var dbDir = Path.GetDirectoryName(_dbPath);
-        if (dbDir != null && !Directory.Exists(dbDir))
+        var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _path, Pooling = false }.ToString());
+        c.Open();
+        return c;
+    }
+    private static void Execute(SqliteConnection c, string sql, params object[] values)
+    {
+        using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        for (int i = 0; i < values.Length; i++) cmd.Parameters.AddWithValue("$p" + i, values[i]);
+        cmd.ExecuteNonQuery();
+    }
+    public Task InitializeAsync()
+    {
+        lock (_sync)
         {
-            Directory.CreateDirectory(dbDir);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
+            using var c = Open();
+            Execute(c, "CREATE TABLE IF NOT EXISTS SecureVault (Id INTEGER PRIMARY KEY CHECK(Id=1), Header TEXT NOT NULL, Payload TEXT NOT NULL)");
         }
-
-        var optionsBuilder = new DbContextOptionsBuilder<VaultDbContext>();
-        optionsBuilder.UseSqlite($"Data Source={_dbPath}");
-
-        _dbContext = new VaultDbContext(optionsBuilder.Options);
-        await _dbContext.Database.EnsureCreatedAsync();
+        return Task.CompletedTask;
     }
-
-    public async Task<bool> HasVaultAsync()
+    private static bool HasLegacy(SqliteConnection c)
     {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-        var canary = await _dbContext.Configs.FirstOrDefaultAsync(c => c.Key == CanaryKey);
-        return canary != null;
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='Configs'";
+        if (Convert.ToInt32(cmd.ExecuteScalar()) == 0) return false;
+        cmd.CommandText = "SELECT COUNT(*) FROM Configs WHERE Key='VaultCanary'";
+        return Convert.ToInt32(cmd.ExecuteScalar()) != 0;
     }
-
+    private static (VaultHeader Header, string Payload)? Read(SqliteConnection c)
+    {
+        using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Header, Payload FROM SecureVault WHERE Id=1";
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        var header = JsonSerializer.Deserialize<VaultHeader>(r.GetString(0)) ?? throw new FormatException("Vault 格式无效。");
+        header.Validate();
+        return (header, r.GetString(1));
+    }
+    public Task<bool> HasVaultAsync()
+    {
+        lock (_sync) { using var c = Open(); return Task.FromResult(Read(c) != null || HasLegacy(c)); }
+    }
+    private static void PasswordPolicy(string password)
+    {
+        if (password.Length < 12 || password.Length > 1024) throw new ArgumentException("新密码需要 12 至 1024 个字符。");
+    }
     public async Task SetupVaultAsync(string masterPassword)
     {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-        if (await HasVaultAsync()) throw new InvalidOperationException("Vault already setup.");
-
-        var (key, salt) = await _cryptoService.DeriveKeyAsync(masterPassword);
-        
-        var encryptedCanary = _cryptoService.Encrypt(CanaryPlaintext, key);
-        var saltBase64 = Convert.ToBase64String(salt);
-
-        _dbContext.Configs.Add(new VaultConfig { Key = CanaryKey, Value = encryptedCanary });
-        _dbContext.Configs.Add(new VaultConfig { Key = SaltKey, Value = saltBase64 });
-        
-        await _dbContext.SaveChangesAsync();
-        
-        _unlockedKey = key;
+        PasswordPolicy(masterPassword);
+        int generation; lock (_sync) generation = _generation;
+        var (kek, salt) = await _crypto.DeriveKeyAsync(masterPassword);
+        byte[] key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            lock (_sync)
+            {
+                if (generation != _generation) throw new InvalidOperationException("操作已因锁定取消。");
+                using var c = Open();
+                using var tx = new WriteTransaction(c);
+                if (Read(c) != null || HasLegacy(c)) throw new InvalidOperationException("Vault 已存在。");
+                var header = Header(kek, salt, key);
+                Execute(c, "INSERT INTO SecureVault VALUES(1,$p0,$p1)", JsonSerializer.Serialize(header), _crypto.Encrypt("[]", key));
+                tx.Commit();
+                SetKey(key); key = [];
+            }
+        }
+        finally { _crypto.SecureClear(kek); _crypto.SecureClear(key); }
     }
+    private VaultHeader Header(byte[] kek, byte[] salt, byte[] key) => new()
+    { Salt = Convert.ToBase64String(salt), WrappedKey = _crypto.Encrypt(Convert.ToBase64String(key), kek) };
 
     public async Task<bool> UnlockAsync(string masterPassword)
     {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-
-        var canaryConfig = await _dbContext.Configs.FirstOrDefaultAsync(c => c.Key == CanaryKey);
-        var saltConfig = await _dbContext.Configs.FirstOrDefaultAsync(c => c.Key == SaltKey);
-        
-        if (canaryConfig == null || saltConfig == null)
-            return false;
-
-        var salt = Convert.FromBase64String(saltConfig.Value);
-        var (key, _) = await _cryptoService.DeriveKeyAsync(masterPassword, salt);
-
+        int generation; VaultHeader? header; string? legacySalt = null;
+        lock (_sync)
+        {
+            generation = _generation;
+            using var c = Open(); header = Read(c)?.Header;
+            if (header == null)
+            {
+                if (!HasLegacy(c)) return false;
+                legacySalt = LegacyConfig(c, "MasterSalt");
+            }
+        }
+        var (kek, _) = await _crypto.DeriveKeyAsync(masterPassword, Convert.FromBase64String(header?.Salt ?? legacySalt!));
+        byte[] candidate = [];
         try
         {
-            var decrypted = _cryptoService.Decrypt(canaryConfig.Value, key);
-            if (decrypted == CanaryPlaintext)
+            lock (_sync)
             {
-                _unlockedKey = key;
+                if (generation != _generation) return false;
+                using var c = Open();
+                if (header == null)
+                {
+                    if (_crypto.Decrypt(LegacyConfig(c, "VaultCanary"), kek) != "SECURE_AUTHENTICATOR_CANARY") return false;
+                    candidate = RandomNumberGenerator.GetBytes(32);
+                    Migrate(c, kek, candidate, Convert.FromBase64String(legacySalt!));
+                }
+                else
+                {
+                    var current = Read(c) ?? throw new FormatException("Vault 不存在。");
+                    if (JsonSerializer.Serialize(current.Header) != JsonSerializer.Serialize(header)) return false;
+                    candidate = Convert.FromBase64String(_crypto.Decrypt(header.WrappedKey, kek));
+                    if (candidate.Length != 32) throw new FormatException("Vault 密钥无效。");
+                    ValidateEntries(Deserialize(_crypto.Decrypt(current.Payload, candidate)));
+                }
+                SetKey(candidate); candidate = [];
                 return true;
             }
         }
-        catch
-        {
-            // Decryption failed
-        }
-        
-        _cryptoService.SecureClear(key);
-        return false;
+        catch (CryptographicException) { return false; }
+        finally { _crypto.SecureClear(kek); _crypto.SecureClear(candidate); }
     }
-
+    private static string LegacyConfig(SqliteConnection c, string key)
+    {
+        using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Value FROM Configs WHERE Key=$key";
+        cmd.Parameters.AddWithValue("$key", key);
+        return cmd.ExecuteScalar() as string ?? throw new FormatException("旧 Vault 配置缺失。");
+    }
+    private void Migrate(SqliteConnection c, byte[] oldKey, byte[] key, byte[] salt)
+    {
+        var entries = new List<AuthenticatorEntry>();
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT Id,Issuer,AccountName,EncryptedSecret,CreatedAt,UpdatedAt FROM Entries";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) entries.Add(new()
+            {
+                Id = r.GetInt32(0), Issuer = r.GetString(1), AccountName = r.GetString(2),
+                Secret = _crypto.Decrypt(r.GetString(3), oldKey),
+                CreatedAt = DateTime.Parse(r.GetString(4)).ToUniversalTime(), UpdatedAt = DateTime.Parse(r.GetString(5)).ToUniversalTime()
+            });
+        }
+        ValidateEntries(entries);
+        Execute(c, "PRAGMA secure_delete=ON");
+        using var tx = new WriteTransaction(c);
+        Execute(c, "INSERT INTO SecureVault VALUES(1,$p0,$p1)",
+            JsonSerializer.Serialize(Header(oldKey, salt, key)), _crypto.Encrypt(JsonSerializer.Serialize(entries), key));
+        Execute(c, "DELETE FROM Entries; DELETE FROM Configs");
+        tx.Commit();
+    }
     public async Task<bool> ChangeMasterPasswordAsync(string currentPassword, string newPassword)
     {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-
-        // Verify current password
-        var canaryConfig = await _dbContext.Configs.FirstOrDefaultAsync(c => c.Key == CanaryKey);
-        var saltConfig = await _dbContext.Configs.FirstOrDefaultAsync(c => c.Key == SaltKey);
-        
-        if (canaryConfig == null || saltConfig == null)
-            return false;
-
-        var currentSalt = Convert.FromBase64String(saltConfig.Value);
-        var (currentKey, _) = await _cryptoService.DeriveKeyAsync(currentPassword, currentSalt);
-
+        PasswordPolicy(newPassword);
+        VaultHeader header; int generation;
+        lock (_sync) { RequireKey(); generation = _generation; using var c = Open(); header = Read(c)!.Value.Header; }
+        var (oldKek, _) = await _crypto.DeriveKeyAsync(currentPassword, Convert.FromBase64String(header.Salt));
+        byte[] candidate = [];
         try
         {
-            var decrypted = _cryptoService.Decrypt(canaryConfig.Value, currentKey);
-            if (decrypted != CanaryPlaintext)
-            {
-                _cryptoService.SecureClear(currentKey);
-                return false;
-            }
-        }
-        catch
-        {
-            _cryptoService.SecureClear(currentKey);
-            return false;
-        }
-
-        // Derive new key and salt
-        var (newKey, newSalt) = await _cryptoService.DeriveKeyAsync(newPassword);
-        
-        // Re-encrypt canary
-        var newEncryptedCanary = _cryptoService.Encrypt(CanaryPlaintext, newKey);
-        var newSaltBase64 = Convert.ToBase64String(newSalt);
-
-        // Re-encrypt all TOTP entries
-        var entries = await _dbContext.Entries.ToListAsync();
-        foreach (var entry in entries)
-        {
+            try { candidate = Convert.FromBase64String(_crypto.Decrypt(header.WrappedKey, oldKek)); }
+            catch (CryptographicException) { return false; }
+            var (newKek, salt) = await _crypto.DeriveKeyAsync(newPassword);
             try
             {
-                var secretPlaintext = _cryptoService.Decrypt(entry.EncryptedSecret, currentKey);
-                entry.EncryptedSecret = _cryptoService.Encrypt(secretPlaintext, newKey);
+                lock (_sync)
+                {
+                    if (generation != _generation) throw new InvalidOperationException("Vault 已锁定。");
+                    RequireKey();
+                    using var c = Open();
+                    using var tx = new WriteTransaction(c);
+                    if (JsonSerializer.Serialize(Read(c)!.Value.Header) != JsonSerializer.Serialize(header))
+                        throw new InvalidOperationException("Vault 已被修改，请重新解锁。");
+                    Execute(c, "UPDATE SecureVault SET Header=$p0 WHERE Id=1", JsonSerializer.Serialize(Header(newKek, salt, candidate)));
+                    tx.Commit();
+                    return true;
+                }
             }
-            catch
+            finally { _crypto.SecureClear(newKek); }
+        }
+        finally { _crypto.SecureClear(oldKek); _crypto.SecureClear(candidate); }
+    }
+    private void SetKey(byte[] key) { if (_key != null) _crypto.SecureClear(_key); _key = key; }
+    public void Lock() { lock (_sync) { _generation++; if (_key != null) _crypto.SecureClear(_key); _key = null; } }
+    private byte[] RequireKey() => _key ?? throw new InvalidOperationException("Vault 已锁定。");
+    private static List<AuthenticatorEntry> Deserialize(string json) =>
+        JsonSerializer.Deserialize<List<AuthenticatorEntry>>(json) ?? throw new FormatException("账号数据无效。");
+    private static void ValidateEntries(List<AuthenticatorEntry> entries)
+    {
+        if (entries.Count > 10000 || entries.Any(e => e == null || e.Id <= 0) || entries.Select(e => e.Id).Distinct().Count() != entries.Count)
+            throw new FormatException("账号数据无效。");
+        foreach (var entry in entries) OtpAuthParser.Validate(entry);
+    }
+    private List<AuthenticatorEntry> Load(SqliteConnection c) => Deserialize(_crypto.Decrypt(Read(c)!.Value.Payload, RequireKey()));
+    public Task<IEnumerable<AuthenticatorEntry>> GetEntriesAsync()
+    {
+        lock (_sync) { RequireKey(); using var c = Open(); return Task.FromResult<IEnumerable<AuthenticatorEntry>>(Load(c)); }
+    }
+    public async Task<AuthenticatorEntry> GetEntryAsync(int id) => (await GetEntriesAsync()).Single(e => e.Id == id);
+    private Task Modify(Action<List<AuthenticatorEntry>> change)
+    {
+        lock (_sync)
+        {
+            RequireKey();
+            using var c = Open(); using var tx = new WriteTransaction(c);
+            var entries = Load(c);
+            change(entries); ValidateEntries(entries);
+            Execute(c, "UPDATE SecureVault SET Payload=$p0 WHERE Id=1", _crypto.Encrypt(JsonSerializer.Serialize(entries), RequireKey()));
+            tx.Commit();
+        }
+        return Task.CompletedTask;
+    }
+    public Task AddEntryAsync(AuthenticatorEntry entry) => ImportEntriesAsync([entry]);
+    public Task ImportEntriesAsync(IEnumerable<AuthenticatorEntry> entries)
+    {
+        var incoming = entries.Select(e => e.Copy()).ToList();
+        foreach (var entry in incoming) OtpAuthParser.Validate(entry);
+        return Modify(all =>
+        {
+            if (all.Count + incoming.Count > 10) throw new InvalidOperationException("Free 版最多保存 10 个账号。请先整理账号后再导入。");
+            foreach (var entry in incoming)
             {
-                // If we can't decrypt an entry for some reason, we could potentially lose it.
-                // But normally this shouldn't happen if the canary was successful.
-                throw new InvalidOperationException($"Failed to decrypt entry {entry.Id} during password change.");
+                if (all.Any(e => string.Equals(e.Issuer, entry.Issuer, StringComparison.OrdinalIgnoreCase) &&
+                                 string.Equals(e.AccountName, entry.AccountName, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("存在同名服务与账号。导入已取消，现有数据未改变。");
+                entry.Id = all.Count == 0 ? 1 : all.Max(e => e.Id) + 1;
+                all.Add(entry);
             }
-        }
-
-        // Save to DB in a transaction
-        using var transaction = await _dbContext.Database.BeginTransactionAsync();
-        try
-        {
-            canaryConfig.Value = newEncryptedCanary;
-            saltConfig.Value = newSaltBase64;
-
-            _dbContext.Configs.Update(canaryConfig);
-            _dbContext.Configs.Update(saltConfig);
-            _dbContext.Entries.UpdateRange(entries);
-
-            await _dbContext.SaveChangesAsync();
-            await transaction.CommitAsync();
-            
-            // Update current unlocked key
-            if (_unlockedKey != null)
-            {
-                _cryptoService.SecureClear(_unlockedKey);
-            }
-            _unlockedKey = newKey;
-            
-            _cryptoService.SecureClear(currentKey);
-            return true;
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            _cryptoService.SecureClear(newKey);
-            _cryptoService.SecureClear(currentKey);
-            throw;
-        }
+        });
     }
-
-    public void Lock()
+    public Task UpdateEntryAsync(AuthenticatorEntry entry) => Modify(all =>
     {
-        if (_unlockedKey != null)
-        {
-            _cryptoService.SecureClear(_unlockedKey);
-            _unlockedKey = null;
-        }
+        var item = entry.Copy(); OtpAuthParser.Validate(item);
+        int index = all.FindIndex(e => e.Id == item.Id);
+        if (index < 0) throw new InvalidOperationException("账号不存在。");
+        if (all.Any(e => e.Id != item.Id && string.Equals(e.Issuer, item.Issuer, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(e.AccountName, item.AccountName, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("同名账号已存在。");
+        item.CreatedAt = all[index].CreatedAt; item.UpdatedAt = DateTime.UtcNow; all[index] = item;
+    });
+    public Task DeleteEntryAsync(int id) => Modify(all => { if (all.RemoveAll(e => e.Id == id) == 0) throw new InvalidOperationException("账号不存在。"); });
+    private sealed class WriteTransaction : IDisposable
+    {
+        private readonly SqliteConnection _connection;
+        private bool _committed;
+        public WriteTransaction(SqliteConnection connection) { _connection = connection; Execute(connection, "BEGIN IMMEDIATE"); }
+        public void Commit() { Execute(_connection, "COMMIT"); _committed = true; }
+        public void Dispose() { if (!_committed) Execute(_connection, "ROLLBACK"); }
     }
-
-    public async Task<IEnumerable<AuthenticatorEntry>> GetEntriesAsync()
+    public void Dispose() => Lock();
+}
+public sealed class VaultHeader
+{
+    public int Version { get; set; } = 2;
+    public string Kdf { get; set; } = "Argon2id";
+    public int MemoryKiB { get; set; } = 65536;
+    public int Iterations { get; set; } = 3;
+    public int Parallelism { get; set; } = 4;
+    public string Salt { get; set; } = "";
+    public string WrappedKey { get; set; } = "";
+    public void Validate()
     {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-        return await _dbContext.Entries.ToListAsync();
-    }
-
-    public async Task<AuthenticatorEntry> GetEntryAsync(int id)
-    {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-        var entry = await _dbContext.Entries.FindAsync(id);
-        if (entry == null) throw new KeyNotFoundException($"Entry {id} not found.");
-        return entry;
-    }
-
-    public async Task AddEntryAsync(AuthenticatorEntry entry)
-    {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-        entry.CreatedAt = DateTime.UtcNow;
-        entry.UpdatedAt = DateTime.UtcNow;
-        _dbContext.Entries.Add(entry);
-        await _dbContext.SaveChangesAsync();
-    }
-
-    public async Task UpdateEntryAsync(AuthenticatorEntry entry)
-    {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-        entry.UpdatedAt = DateTime.UtcNow;
-        _dbContext.Entries.Update(entry);
-        await _dbContext.SaveChangesAsync();
-    }
-
-    public async Task DeleteEntryAsync(int id)
-    {
-        if (_dbContext == null) throw new InvalidOperationException("Vault not initialized.");
-        var entry = await _dbContext.Entries.FindAsync(id);
-        if (entry != null)
-        {
-            _dbContext.Entries.Remove(entry);
-            await _dbContext.SaveChangesAsync();
-        }
+        if (Version != 2 || Kdf != "Argon2id" || MemoryKiB != 65536 || Iterations != 3 || Parallelism != 4 ||
+            Convert.FromBase64String(Salt).Length is not (16 or 32))
+            throw new FormatException("不支持的 Vault 版本或 KDF 参数。");
     }
 }

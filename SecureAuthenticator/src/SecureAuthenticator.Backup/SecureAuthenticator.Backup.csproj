@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../SecureAuthenticator.Core/SecureAuthenticator.Core.csproj" />
+    <ProjectReference Include="../SecureAuthenticator.Totp/SecureAuthenticator.Totp.csproj" />
+  </ItemGroup>
 </Project>

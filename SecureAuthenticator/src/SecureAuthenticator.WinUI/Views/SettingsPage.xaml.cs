@@ -10,8 +10,23 @@ public sealed partial class SettingsPage : Page
 
     public SettingsPage()
     {
-        this.InitializeComponent();
         ViewModel = App.GetService<SettingsViewModel>();
+        this.InitializeComponent();
+    }
+
+    private void CurrentPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        ViewModel.CurrentPassword = CurrentPasswordBox.Password;
+    }
+
+    private void NewPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        ViewModel.NewPassword = NewPasswordBox.Password;
+    }
+
+    private void ConfirmNewPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ConfirmNewPassword = ConfirmNewPasswordBox.Password;
     }
 
     private void ThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

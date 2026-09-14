@@ -1,46 +1,36 @@
-using System;
+using System.Buffers.Binary;
+using System.Globalization;
 using System.Security.Cryptography;
 using SecureAuthenticator.Core.Interfaces;
-
 namespace SecureAuthenticator.Totp;
-
-public class TotpGenerator : ITotpGenerator
+public sealed class TotpGenerator : ITotpGenerator
 {
-    private const int Period = 30;
-
-    public string GenerateCode(string secretBase32)
+    public string GenerateCode(string secretBase32, string algorithm = "SHA1", int digits = 6, int period = 30, DateTimeOffset? timestamp = null)
     {
-        byte[] secret = Base32Encoding.ToBytes(secretBase32);
-        
-        long unixTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        long counter = unixTimestamp / Period;
-        
-        byte[] counterBytes = BitConverter.GetBytes(counter);
-        
-        if (BitConverter.IsLittleEndian)
+        if (digits is not (6 or 8) || period is not (30 or 60)) throw new ArgumentException("不支持的验证码参数。");
+        long seconds = (timestamp ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
+        if (seconds < 0) throw new ArgumentOutOfRangeException(nameof(timestamp));
+        var key = Base32Encoding.ToBytes(secretBase32);
+        try
         {
-            Array.Reverse(counterBytes);
+            Span<byte> counter = stackalloc byte[8];
+            BinaryPrimitives.WriteInt64BigEndian(counter, seconds / period);
+            byte[] hash = algorithm.ToUpperInvariant() switch
+            {
+                "SHA1" => HMACSHA1.HashData(key, counter),
+                "SHA256" => HMACSHA256.HashData(key, counter),
+                "SHA512" => HMACSHA512.HashData(key, counter),
+                _ => throw new ArgumentException("不支持的 HMAC 算法。")
+            };
+            int offset = hash[^1] & 15;
+            int binary = BinaryPrimitives.ReadInt32BigEndian(hash.AsSpan(offset, 4)) & int.MaxValue;
+            return (binary % (digits == 6 ? 1000000 : 100000000)).ToString("D" + digits, CultureInfo.InvariantCulture);
         }
-        
-        using (var hmac = new HMACSHA1(secret))
-        {
-            byte[] hash = hmac.ComputeHash(counterBytes);
-            int offset = hash[hash.Length - 1] & 0x0F;
-            
-            int binary =
-                ((hash[offset] & 0x7f) << 24) |
-                ((hash[offset + 1] & 0xff) << 16) |
-                ((hash[offset + 2] & 0xff) << 8) |
-                (hash[offset + 3] & 0xff);
-                
-            int otp = binary % 1000000;
-            return otp.ToString("D6");
-        }
+        finally { CryptographicOperations.ZeroMemory(key); }
     }
-
-    public int GetRemainingSeconds()
+    public int GetRemainingSeconds(int period = 30, DateTimeOffset? timestamp = null)
     {
-        long unixTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        return Period - (int)(unixTimestamp % Period);
+        if (period is not (30 or 60)) throw new ArgumentOutOfRangeException(nameof(period));
+        return period - (int)((timestamp ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds() % period);
     }
 }

@@ -1,57 +1,41 @@
-using System;
-
+using System.Security.Cryptography;
 namespace SecureAuthenticator.Totp;
-
 public static class Base32Encoding
 {
+    private const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     public static byte[] ToBytes(string input)
     {
-        if (string.IsNullOrEmpty(input))
+        ArgumentException.ThrowIfNullOrWhiteSpace(input);
+        var text = input.Trim().ToUpperInvariant();
+        var value = text.TrimEnd('=');
+        int remainder = value.Length % 8;
+        if (value.Length == 0 || remainder is 1 or 3 or 6 ||
+            (value.Length != text.Length && (text.Length % 8 != 0 || text.Length - value.Length != (8 - remainder) % 8)))
+            throw new FormatException("Base32 长度或填充无效。");
+        byte[] bytes = new byte[value.Length * 5 / 8];
+        int buffer = 0, bits = 0, index = 0;
+        foreach (char c in value)
         {
-            throw new ArgumentNullException(nameof(input));
+            int n = Alphabet.IndexOf(c);
+            if (n < 0) throw new FormatException("密钥必须是 Base32（A-Z、2-7）。");
+            buffer = (buffer << 5) | n;
+            bits += 5;
+            if (bits >= 8) { bits -= 8; bytes[index++] = (byte)(buffer >> bits); }
         }
-
-        input = input.TrimEnd('=');
-        int byteCount = input.Length * 5 / 8;
-        byte[] returnArray = new byte[byteCount];
-
-        byte curByte = 0, bitsRemaining = 8;
-        int mask = 0, arrayIndex = 0;
-
-        foreach (char c in input)
-        {
-            int cValue = CharToValue(c);
-
-            if (bitsRemaining > 5)
-            {
-                mask = cValue << (bitsRemaining - 5);
-                curByte = (byte)(curByte | mask);
-                bitsRemaining -= 5;
-            }
-            else
-            {
-                mask = cValue >> (5 - bitsRemaining);
-                curByte = (byte)(curByte | mask);
-                returnArray[arrayIndex++] = curByte;
-                curByte = (byte)(cValue << (3 + bitsRemaining));
-                bitsRemaining += 3;
-            }
-        }
-
-        if (arrayIndex != byteCount)
-        {
-            returnArray[arrayIndex] = curByte;
-        }
-
-        return returnArray;
+        if (bits > 0 && (buffer & ((1 << bits) - 1)) != 0)
+        { CryptographicOperations.ZeroMemory(bytes); throw new FormatException("Base32 尾部位无效。"); }
+        return bytes;
     }
-
-    private static int CharToValue(char c)
+    public static string FromBytes(byte[] bytes)
     {
-        int value = (int)c;
-        if (value < 91 && value > 64) return value - 65; // A-Z
-        if (value < 56 && value > 49) return value - 24; // 2-7
-        if (value < 123 && value > 96) return value - 97; // a-z
-        throw new ArgumentException("Invalid Base32 character.", nameof(c));
+        var output = new System.Text.StringBuilder();
+        int buffer = 0, bits = 0;
+        foreach (byte b in bytes)
+        {
+            buffer = (buffer << 8) | b; bits += 8;
+            while (bits >= 5) { bits -= 5; output.Append(Alphabet[(buffer >> bits) & 31]); }
+        }
+        if (bits > 0) output.Append(Alphabet[(buffer << (5 - bits)) & 31]);
+        return output.ToString();
     }
 }

@@ -11,16 +11,16 @@
     <Grid>
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="20" Width="300">
             <TextBlock Text="Secure Authenticator" Style="{ThemeResource TitleTextBlockStyle}" HorizontalAlignment="Center"/>
-            
-            <TextBlock Text="{x:Bind ViewModel.HeaderMessage, Mode=OneWay}" 
+
+            <TextBlock Text="{x:Bind ViewModel.HeaderMessage, Mode=OneWay}"
                        HorizontalAlignment="Center" Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
-            
-            <PasswordBox Header="{x:Bind ViewModel.PasswordHeader, Mode=OneWay}" 
-                         Password="{x:Bind ViewModel.Password, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
+
+            <PasswordBox x:Name="MasterPasswordBox" Header="{x:Bind ViewModel.PasswordHeader, Mode=OneWay}"
+                         PasswordChanged="MasterPasswordBox_PasswordChanged"
                          Height="60" VerticalAlignment="Center" />
-                         
-            <PasswordBox Header="{x:Bind ViewModel.ConfirmPasswordHeader, Mode=OneWay}" 
-                         Password="{x:Bind ViewModel.ConfirmPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" 
+
+            <PasswordBox x:Name="ConfirmPasswordBox" Header="{x:Bind ViewModel.ConfirmPasswordHeader, Mode=OneWay}"
+                         PasswordChanged="ConfirmPasswordBox_PasswordChanged"
                          Visibility="{x:Bind ViewModel.FirstTimeSetupVisibility, Mode=OneWay}"
                          Height="60" VerticalAlignment="Center" />
 
@@ -28,11 +28,11 @@
                        Visibility="{x:Bind ViewModel.FirstTimeSetupVisibility, Mode=OneWay}"
                        HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
 
-            <TextBlock Text="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}" 
+            <TextBlock Text="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
                        Foreground="Red" HorizontalAlignment="Center" TextWrapping="Wrap" />
-            
-            <Button Content="{x:Bind ViewModel.ButtonText, Mode=OneWay}" 
-                    Command="{x:Bind ViewModel.UnlockCommand}" 
+
+            <Button Content="{x:Bind ViewModel.ButtonText, Mode=OneWay}"
+                    Command="{x:Bind ViewModel.UnlockCommand}"
                     Height="40" FontSize="16"
                     HorizontalAlignment="Stretch" Style="{ThemeResource AccentButtonStyle}"/>
 

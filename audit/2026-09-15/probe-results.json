@@ -1,0 +1,36 @@
+[
+  {
+    "id": "A01-backup-size",
+    "evidence": {
+      "bytes": 6546905,
+      "streamRejected": true,
+      "directCount": 2000
+    }
+  },
+  {
+    "id": "A03-missing-parameters",
+    "evidence": {
+      "accepted": true,
+      "Algorithm": "SHA1",
+      "Digits": 6,
+      "Period": 30
+    }
+  },
+  {
+    "id": "A01-legacy-migration",
+    "evidence": {
+      "firstUnlock": true,
+      "readRejected": true,
+      "reopenRejected": true,
+      "oldRows": 0,
+      "payloadChars": 18085088
+    }
+  },
+  {
+    "id": "A02-sync-database",
+    "evidence": {
+      "beforeAwaitMs": 2121,
+      "alreadyComplete": true
+    }
+  }
+]

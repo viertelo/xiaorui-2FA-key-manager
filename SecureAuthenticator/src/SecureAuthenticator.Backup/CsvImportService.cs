@@ -1,4 +1,5 @@
 using Microsoft.VisualBasic.FileIO;
+using SecureAuthenticator.Core;
 using SecureAuthenticator.Core.Models;
 using SecureAuthenticator.Totp;
 
@@ -9,7 +10,7 @@ public sealed record CsvImportResult(IReadOnlyList<AuthenticatorEntry> Entries, 
 /// <summary>CSV is parsed as data; values are never evaluated or included in error messages.</summary>
 public static class CsvImportService
 {
-    private const int MaximumRows = 10000;
+    private const int MaximumRows = CapacityLimits.MaximumEntries;
     private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["issuer"]="issuer", ["service"]="issuer", ["provider"]="issuer", ["name"]="issuer", ["服务"]="issuer", ["服务名称"]="issuer",
@@ -22,7 +23,7 @@ public static class CsvImportService
 
     public static CsvImportResult Parse(string content)
     {
-        if (content.Length > ImportFile.MaximumBytes) throw new FormatException("导入文件超过 4 MiB。");
+        if (content.Length > ImportFile.MaximumBytes) throw new FormatException("导入文件超过容量上限。");
         content = content.TrimStart('\uFEFF');
         if (string.IsNullOrWhiteSpace(content)) throw new FormatException("CSV 文件为空。");
         string delimiter = DetectDelimiter(content);
@@ -44,7 +45,7 @@ public static class CsvImportService
         {
             while (!parser.EndOfData)
             {
-                if (++row > MaximumRows + 1) throw new FormatException("CSV 超过 10000 行。");
+                if (++row > MaximumRows + 1) throw new FormatException($"CSV 超过 {MaximumRows} 行。");
                 var fields = ReadFields(parser, row);
                 if (fields == null) break;
                 if (fields.All(string.IsNullOrWhiteSpace)) continue;

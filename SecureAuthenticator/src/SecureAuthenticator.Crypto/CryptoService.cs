@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Konscious.Security.Cryptography;
+using SecureAuthenticator.Core;
 using SecureAuthenticator.Core.Interfaces;
 namespace SecureAuthenticator.Crypto;
 public sealed class CryptoService : ICryptoService
@@ -32,6 +33,9 @@ public sealed class CryptoService : ICryptoService
         byte[] plain = Encoding.UTF8.GetBytes(plaintext);
         try
         {
+            long projectedEnvelopeChars = ((28L + plain.Length + 2) / 3) * 4;
+            if (projectedEnvelopeChars > CapacityLimits.MaximumEncryptedEnvelopeCharacters)
+                throw new FormatException("待加密数据超过容量上限。");
             byte[] envelope = new byte[28 + plain.Length];
             RandomNumberGenerator.Fill(envelope.AsSpan(0, 12));
             using var aes = new AesGcm(key, 16);
@@ -42,7 +46,7 @@ public sealed class CryptoService : ICryptoService
     }
     public string Decrypt(string encryptedEnvelope, byte[] key)
     {
-        if (encryptedEnvelope.Length > 16 * 1024 * 1024) throw new FormatException("加密数据过大。");
+        if (encryptedEnvelope.Length > CapacityLimits.MaximumEncryptedEnvelopeCharacters) throw new FormatException("加密数据过大。");
         byte[] envelope = Convert.FromBase64String(encryptedEnvelope);
         if (envelope.Length < 28) throw new CryptographicException("加密数据无效。");
         byte[] plain = new byte[envelope.Length - 28];

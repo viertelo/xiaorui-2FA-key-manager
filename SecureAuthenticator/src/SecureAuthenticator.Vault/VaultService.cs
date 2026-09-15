@@ -121,6 +121,9 @@ public sealed class VaultService : IVaultService, IDisposable
                     if (_crypto.Decrypt(LegacyConfig(c, "VaultCanary"), kek) != "SECURE_AUTHENTICATOR_CANARY") return false;
                     candidate = RandomNumberGenerator.GetBytes(32);
                     Migrate(c, kek, candidate, Convert.FromBase64String(legacySalt!));
+                    var current = Read(c) ?? throw new FormatException("Vault 不存在。");
+                    var checkedEntries = Deserialize(_crypto.Decrypt(current.Payload, candidate));
+                    foreach (var entry in checkedEntries) entry.Secret = "";
                 }
                 else
                 {
@@ -147,24 +150,40 @@ public sealed class VaultService : IVaultService, IDisposable
     private void Migrate(SqliteConnection c, byte[] oldKey, byte[] key, byte[] salt)
     {
         var entries = new List<AuthenticatorEntry>();
-        using (var cmd = c.CreateCommand())
+        try
         {
-            cmd.CommandText = "SELECT Id,Issuer,AccountName,EncryptedSecret,CreatedAt,UpdatedAt FROM Entries";
-            using var r = cmd.ExecuteReader();
-            while (r.Read()) entries.Add(new()
+            using (var cmd = c.CreateCommand())
             {
-                Id = r.GetInt32(0), Issuer = r.GetString(1), AccountName = r.GetString(2),
-                Secret = _crypto.Decrypt(r.GetString(3), oldKey),
-                CreatedAt = DateTime.Parse(r.GetString(4)).ToUniversalTime(), UpdatedAt = DateTime.Parse(r.GetString(5)).ToUniversalTime()
-            });
+                cmd.CommandText = "SELECT Id,Issuer,AccountName,EncryptedSecret,CreatedAt,UpdatedAt FROM Entries";
+                using var r = cmd.ExecuteReader();
+                while (r.Read()) entries.Add(new()
+                {
+                    Id = r.GetInt32(0), Issuer = r.GetString(1), AccountName = r.GetString(2),
+                    Secret = _crypto.Decrypt(r.GetString(3), oldKey),
+                    CreatedAt = DateTime.Parse(r.GetString(4)).ToUniversalTime(), UpdatedAt = DateTime.Parse(r.GetString(5)).ToUniversalTime()
+                });
+            }
+            ValidateEntries(entries);
+            string json = JsonSerializer.Serialize(entries);
+            if (json.Length > CapacityLimits.MaximumJsonCharacters) throw new FormatException("旧库迁移数据超过容量上限。");
+            string payload = _crypto.Encrypt(json, key);
+            if (payload.Length > CapacityLimits.MaximumEncryptedEnvelopeCharacters) throw new FormatException("旧库迁移密文超过容量上限。");
+
+            // Pre-commit self-read verification: verify decrypted roundtrip before writing DB
+            var testEntries = Deserialize(_crypto.Decrypt(payload, key));
+            foreach (var e in testEntries) e.Secret = "";
+
+            Execute(c, "PRAGMA secure_delete=ON");
+            using var tx = new WriteTransaction(c);
+            Execute(c, "INSERT INTO SecureVault VALUES(1,$p0,$p1)",
+                JsonSerializer.Serialize(Header(oldKey, salt, key)), payload);
+            Execute(c, "DELETE FROM Entries; DELETE FROM Configs");
+            tx.Commit();
         }
-        ValidateEntries(entries);
-        Execute(c, "PRAGMA secure_delete=ON");
-        using var tx = new WriteTransaction(c);
-        Execute(c, "INSERT INTO SecureVault VALUES(1,$p0,$p1)",
-            JsonSerializer.Serialize(Header(oldKey, salt, key)), _crypto.Encrypt(JsonSerializer.Serialize(entries), key));
-        Execute(c, "DELETE FROM Entries; DELETE FROM Configs");
-        tx.Commit();
+        finally
+        {
+            foreach (var entry in entries) entry.Secret = "";
+        }
     }
     public async Task<bool> ChangeMasterPasswordAsync(string currentPassword, string newPassword)
     {
@@ -196,9 +215,13 @@ public sealed class VaultService : IVaultService, IDisposable
                         var entries = Load(c);
                         try
                         {
+                            string json = JsonSerializer.Serialize(entries);
+                            if (json.Length > CapacityLimits.MaximumJsonCharacters) throw new InvalidOperationException("Vault 数据超过容量上限。");
+                            string payload = _crypto.Encrypt(json, nextKey);
+                            if (payload.Length > CapacityLimits.MaximumEncryptedEnvelopeCharacters) throw new InvalidOperationException("Vault 数据超过容量上限。");
                             Execute(c, "UPDATE SecureVault SET Header=$p0,Payload=$p1 WHERE Id=1",
                                 JsonSerializer.Serialize(Header(newKek, salt, nextKey)),
-                                _crypto.Encrypt(JsonSerializer.Serialize(entries), nextKey));
+                                payload);
                             tx.Commit();
                             SetKey(nextKey); nextKey = [];
                         }
@@ -224,7 +247,7 @@ public sealed class VaultService : IVaultService, IDisposable
     }
     private static void ValidateEntries(List<AuthenticatorEntry> entries)
     {
-        if (entries.Count > 10000 || entries.Any(e => e == null || e.Id <= 0) || entries.Select(e => e.Id).Distinct().Count() != entries.Count)
+        if (entries.Count > CapacityLimits.MaximumEntries || entries.Any(e => e == null || e.Id <= 0) || entries.Select(e => e.Id).Distinct().Count() != entries.Count)
             throw new FormatException("账号数据无效。");
         foreach (var entry in entries) OtpAuthParser.Validate(entry);
     }
@@ -244,7 +267,11 @@ public sealed class VaultService : IVaultService, IDisposable
             try
             {
                 change(entries); ValidateEntries(entries);
-                Execute(c, "UPDATE SecureVault SET Payload=$p0 WHERE Id=1", _crypto.Encrypt(JsonSerializer.Serialize(entries), RequireKey()));
+                string json = JsonSerializer.Serialize(entries);
+                if (json.Length > CapacityLimits.MaximumJsonCharacters) throw new InvalidOperationException("Vault 数据超过容量上限。");
+                string payload = _crypto.Encrypt(json, RequireKey());
+                if (payload.Length > CapacityLimits.MaximumEncryptedEnvelopeCharacters) throw new InvalidOperationException("Vault 数据超过容量上限。");
+                Execute(c, "UPDATE SecureVault SET Payload=$p0 WHERE Id=1", payload);
                 tx.Commit();
             }
             finally { foreach (var entry in entries) entry.Secret = ""; }

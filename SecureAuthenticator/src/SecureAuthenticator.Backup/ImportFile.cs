@@ -1,9 +1,10 @@
 using System.Text;
+using SecureAuthenticator.Core;
 namespace SecureAuthenticator.Backup;
 
 public static class ImportFile
 {
-    public const int MaximumBytes = 4 * 1024 * 1024;
+    public const int MaximumBytes = CapacityLimits.MaximumFileBytes;
     public static async Task<string> ReadAsync(Stream stream, CancellationToken cancellationToken = default)
     {
         using var buffer = new MemoryStream();
@@ -13,7 +14,7 @@ public static class ImportFile
             int read;
             while ((read = await stream.ReadAsync(chunk, cancellationToken)) != 0)
             {
-                if (buffer.Length + read > MaximumBytes) throw new FormatException("导入文件超过 4 MiB。");
+                if (buffer.Length + read > MaximumBytes) throw new FormatException("导入文件超过容量上限。");
                 buffer.Write(chunk, 0, read);
             }
             var bytes = buffer.GetBuffer().AsSpan(0, (int)buffer.Length);

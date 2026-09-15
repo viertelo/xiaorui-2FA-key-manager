@@ -1,0 +1,110 @@
+PASS: standard data directory
+PASS: portable data stays beside application
+PASS: portable relocation recalculates data directory
+PASS: RFC6238 SHA1 59
+PASS: RFC6238 SHA1 1111111109
+PASS: RFC6238 SHA1 1111111111
+PASS: RFC6238 SHA1 1234567890
+PASS: RFC6238 SHA1 2000000000
+PASS: RFC6238 SHA1 20000000000
+PASS: RFC6238 SHA256 59
+PASS: RFC6238 SHA256 1111111109
+PASS: RFC6238 SHA256 1111111111
+PASS: RFC6238 SHA256 1234567890
+PASS: RFC6238 SHA256 2000000000
+PASS: RFC6238 SHA256 20000000000
+PASS: RFC6238 SHA512 59
+PASS: RFC6238 SHA512 1111111109
+PASS: RFC6238 SHA512 1111111111
+PASS: RFC6238 SHA512 1234567890
+PASS: RFC6238 SHA512 2000000000
+PASS: RFC6238 SHA512 20000000000
+PASS: 60-second countdown
+PASS: period boundary
+PASS: six digits
+PASS: URI parameters retained
+PASS: reject malformed URI
+PASS: reject malformed URI
+PASS: reject malformed URI
+PASS: reject malformed URI
+PASS: reject malformed URI
+PASS: reject malformed URI
+PASS: reject noncanonical Base32
+PASS: reject noncanonical Base32
+PASS: reject noncanonical Base32
+PASS: reject noncanonical Base32
+PASS: reject noncanonical Base32
+PASS: reject noncanonical Base32
+PASS: Argon2 deterministic with same salt
+PASS: AES-GCM roundtrip
+PASS: fresh nonce
+PASS: reject modified nonce/tag/ciphertext
+PASS: reject modified nonce/tag/ciphertext
+PASS: reject modified nonce/tag/ciphertext
+PASS: clear key memory
+PASS: new vault absent
+PASS: locked add rejected
+PASS: weak new password rejected
+PASS: add persisted
+PASS: no plaintext secret or account on disk
+PASS: duplicate rejected
+PASS: edit parameters persisted
+PASS: locked read rejected
+PASS: locked delete rejected
+PASS: wrong master password rejected
+PASS: unlock succeeds
+PASS: password change authenticates old password
+PASS: password change rotates data key
+PASS: captured old data key cannot decrypt new payload
+PASS: only new password unlocks
+PASS: password change preserves entries
+PASS: Free allows ten
+PASS: Free rejects eleven
+PASS: over-limit import rejected atomically
+PASS: failed import unchanged
+PASS: duplicate import rejected atomically
+PASS: no partial import
+PASS: backup encrypted
+PASS: backup roundtrip
+PASS: wrong backup password rejected
+PASS: unknown backup version rejected
+PASS: corrupt backup rejected
+PASS: backup restored into separate vault
+PASS: generic CSV parameters preserved
+PASS: CSV quoted comma, newline and escaped quote
+PASS: Chinese headers and semicolon
+PASS: TSV import
+PASS: Bitwarden columns skip records without TOTP
+PASS: URI column retained
+PASS: malformed or ambiguous CSV rejected
+PASS: malformed or ambiguous CSV rejected
+PASS: malformed or ambiguous CSV rejected
+PASS: malformed or ambiguous CSV rejected
+PASS: malformed or ambiguous CSV rejected
+PASS: malformed or ambiguous CSV rejected
+PASS: malformed or ambiguous CSV rejected
+PASS: malformed or ambiguous CSV rejected
+PASS: CSV errors redact source values
+PASS: UTF16 BOM import
+PASS: invalid UTF8 rejected
+PASS: bounded import stream
+PASS: duplicate JSON fields rejected
+PASS: missing backup version rejected
+PASS: original TypeScript backup decrypted by C# with Unicode password
+PASS: old backup wrong password rejected
+PASS: hostile old KDF rejected before allocation
+PASS: unknown old version rejected
+PASS: old backup tamper rejected
+PASS: old backup migrated into new encrypted vault
+PASS: legacy wrong password leaves data untouched
+PASS: legacy vault migrated
+PASS: migration preserves secret
+PASS: migrated vault reopens
+PASS: legacy plaintext metadata removed
+PASS: lock cancels pending unlock
+PASS: native framing roundtrip
+PASS: fragmented native input handled
+PASS: truncated header rejected
+PASS: oversized native frame rejected
+PASS: QR image roundtrip through production decoder
+SUCCESS: 109 checks passed.

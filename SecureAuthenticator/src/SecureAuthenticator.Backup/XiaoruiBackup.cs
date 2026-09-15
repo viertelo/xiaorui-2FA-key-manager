@@ -32,7 +32,7 @@ internal static class XiaoruiBackup
             nonce.CopyTo(envelope, 0); tag.CopyTo(envelope, 12); ciphertext.CopyTo(envelope, 28);
             using var payload = StrictJson.Parse(new CryptoService().Decrypt(Convert.ToBase64String(envelope), key));
             var items = payload.RootElement.GetProperty("entries");
-            if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > 10000) throw new FormatException();
+            if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > CapacityLimits.MaximumEntries) throw new FormatException();
             foreach (var item in items.EnumerateArray())
             {
                 var entry = new AuthenticatorEntry

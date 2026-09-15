@@ -213,6 +213,79 @@ try
         c.Open(); using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT COUNT(*) FROM Entries";
         Check(Convert.ToInt32(cmd.ExecuteScalar()) == 0, "legacy plaintext metadata removed");
     }
+
+    // A01: Large backup roundtrip through ImportFile (> 4 MiB) and CapacityLimits checks
+    var largeEntries = Enumerable.Range(1, 2000).Select(i => new AuthenticatorEntry { Id = i, Issuer = "Large" + i, AccountName = "user@test.local", Secret = new string('A', 2048) }).ToList();
+    string largeBackup = await backup.ExportAsync(largeEntries, password);
+    Check(Encoding.UTF8.GetByteCount(largeBackup) > 4 * 1024 * 1024, "large backup exceeds old 4 MiB limit");
+    string readBackup = await ImportFile.ReadAsync(new MemoryStream(Encoding.UTF8.GetBytes(largeBackup)));
+    var importedLarge = await backup.ImportAsync(readBackup, password);
+    Check(importedLarge.Count == 2000, "large backup imported through file stream");
+    await Reject(() => backup.ExportAsync(Enumerable.Range(1, CapacityLimits.MaximumEntries + 1).Select(Entry), password), "over-capacity backup export rejected");
+
+    // A01: Legacy migration failure atomic rollback preserves tables
+    string brokenLegacyPath = Path.Combine(root, "broken_legacy.db");
+    var (brokenKey, brokenSalt) = await crypto.DeriveKeyAsync(password, RandomNumberGenerator.GetBytes(16));
+    using (var c = new SqliteConnection("Data Source=" + brokenLegacyPath))
+    {
+        c.Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "CREATE TABLE Configs(Key TEXT PRIMARY KEY,Value TEXT); CREATE TABLE Entries(Id INTEGER PRIMARY KEY,Issuer TEXT,AccountName TEXT,EncryptedSecret TEXT,CreatedAt TEXT,UpdatedAt TEXT); INSERT INTO Configs VALUES('VaultCanary',$canary),('MasterSalt',$salt); INSERT INTO Entries VALUES(1,'Broken','account',$secret,$date,$date);";
+        cmd.Parameters.AddWithValue("$canary", crypto.Encrypt("SECURE_AUTHENTICATOR_CANARY", brokenKey));
+        cmd.Parameters.AddWithValue("$salt", Convert.ToBase64String(brokenSalt));
+        cmd.Parameters.AddWithValue("$secret", crypto.Encrypt("INVALID_SECRET_NOT_BASE32!", brokenKey));
+        cmd.Parameters.AddWithValue("$date", DateTime.UtcNow.ToString("O")); cmd.ExecuteNonQuery();
+    }
+    crypto.SecureClear(brokenKey);
+    using (var brokenLegacy = new VaultService(crypto, brokenLegacyPath))
+    {
+        await brokenLegacy.InitializeAsync();
+        await Reject(() => brokenLegacy.UnlockAsync(password), "invalid legacy entry aborts migration");
+    }
+    using (var c = new SqliteConnection("Data Source=" + brokenLegacyPath))
+    {
+        c.Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM Entries"; Check(Convert.ToInt32(cmd.ExecuteScalar()) == 1, "failed migration preserves legacy entries");
+        cmd.CommandText = "SELECT COUNT(*) FROM Configs"; Check(Convert.ToInt32(cmd.ExecuteScalar()) == 2, "failed migration preserves legacy configs");
+        cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='SecureVault'";
+        if (Convert.ToInt32(cmd.ExecuteScalar()) != 0)
+        {
+            cmd.CommandText = "SELECT COUNT(*) FROM SecureVault"; Check(Convert.ToInt32(cmd.ExecuteScalar()) == 0, "failed migration does not commit SecureVault");
+        }
+    }
+
+    // A01: 6000 synthetic records legacy migration, decryption and reopening
+    string largeLegacyPath = Path.Combine(root, "large_legacy.db");
+    var (largeLegacyKey, largeLegacySalt) = await crypto.DeriveKeyAsync(password, RandomNumberGenerator.GetBytes(16));
+    using (var c = new SqliteConnection("Data Source=" + largeLegacyPath))
+    {
+        c.Open(); using var tx = c.BeginTransaction(); using var cmd = c.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "CREATE TABLE Configs(Key TEXT PRIMARY KEY,Value TEXT); CREATE TABLE Entries(Id INTEGER PRIMARY KEY,Issuer TEXT,AccountName TEXT,EncryptedSecret TEXT,CreatedAt TEXT,UpdatedAt TEXT); INSERT INTO Configs VALUES('VaultCanary',$canary),('MasterSalt',$salt);";
+        cmd.Parameters.AddWithValue("$canary", crypto.Encrypt("SECURE_AUTHENTICATOR_CANARY", largeLegacyKey));
+        cmd.Parameters.AddWithValue("$salt", Convert.ToBase64String(largeLegacySalt));
+        cmd.ExecuteNonQuery(); cmd.Parameters.Clear();
+        cmd.CommandText = "INSERT INTO Entries VALUES($id,$issuer,'audit@example.test',$secret,$date,$date)";
+        var idParam = cmd.Parameters.Add("$id", SqliteType.Integer);
+        var issuerParam = cmd.Parameters.Add("$issuer", SqliteType.Text);
+        var secretParam = cmd.Parameters.Add("$secret", SqliteType.Text);
+        cmd.Parameters.AddWithValue("$date", "2026-09-15T00:00:00Z");
+        string largeSecretEncrypted = crypto.Encrypt(new string('A', 2048), largeLegacyKey);
+        for (int i = 1; i <= 6000; i++)
+        {
+            idParam.Value = i; issuerParam.Value = "Synthetic" + i; secretParam.Value = largeSecretEncrypted;
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+    crypto.SecureClear(largeLegacyKey);
+    using (var largeLegacy = new VaultService(crypto, largeLegacyPath))
+    {
+        await largeLegacy.InitializeAsync();
+        Check(await largeLegacy.UnlockAsync(password), "6000-entry legacy vault migrated");
+        Check((await largeLegacy.GetEntriesAsync()).Count() == 6000, "6000-entry migrated vault read back");
+        largeLegacy.Lock();
+        Check(await largeLegacy.UnlockAsync(password), "6000-entry migrated vault reopens");
+        Check((await largeLegacy.GetEntriesAsync()).Count() == 6000, "6000-entry reopened vault read back");
+    }
     // Lock during an asynchronous KDF must never reopen a vault.
     vault.Lock(); Task<bool> pending = vault.UnlockAsync(newPassword); vault.Lock();
     Check(!await pending && !vault.IsUnlocked, "lock cancels pending unlock");

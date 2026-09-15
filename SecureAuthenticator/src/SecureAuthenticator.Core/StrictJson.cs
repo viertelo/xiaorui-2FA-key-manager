@@ -4,7 +4,7 @@ public static class StrictJson
 {
     public static JsonDocument Parse(string text)
     {
-        if (text.Length > 16 * 1024 * 1024) throw new FormatException("JSON 文件过大。");
+        if (text.Length > CapacityLimits.MaximumJsonCharacters) throw new FormatException("JSON 文件过大。");
         JsonDocument? document = null;
         try
         {

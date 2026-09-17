@@ -259,3 +259,16 @@ paket-files/
 SecureAuthenticator/publish_output/
 
 SecureAuthenticator/src/SecureAuthenticator.WinUI/screenshot.png
+
+# Build secrets, private credentials, and local machine configurations
+*.secrets.local.*
+*secrets.local.json
+build.secrets.local.json
+*.local.json
+*.local.md
+*.tmd
+*.tm
+*.pfx
+*.p12
+*.snk
+*.key

@@ -58,6 +58,22 @@ pwsh -File ./SecureAuthenticator/scripts/Package-Portable.ps1
 ```
 
 脚本执行构建、回归测试、自包含发布、ZIP 条目检查与 SHA-256 校验文件生成。源码保存在 Git；ZIP 不提交到源码分支，可从本地 artifacts 或 GitHub Actions 构建产物取得。
+
+## 安装版应用（Inno Setup + Themida 加壳加固）
+
+`SecureAuthenticator/artifacts/SecureAuthenticator-0.2.1-win-x64-Setup.exe`
+
+采用 **Inno Setup 6** 现代安装向导，内置 `lzma2/ultra64` 固实压缩（体积仅 ~82.8MB），并集成 **Themida** 深度虚拟机加壳（Multi-VM、反调试、反内存 Dump、入口点混淆）。安装版自动隔离并安全保全 `%LOCALAPPDATA%/SecureAuthenticator` 中的保险库数据，覆盖升级零数据丢失风险。
+
+一键打包命令：
+```powershell
+pwsh -File ./SecureAuthenticator/scripts/Package-ProtectedInstaller.ps1
+```
+
+详见：
+- [完整打包与安全加固技术白皮书](docs/PACKAGING_AND_PROTECTION_TECH.md)
+- [Themida 最高防护系数配置指南](docs/THEMIDA_PROTECTION_GUIDE.md)
+
 ## 数据位置
 
 默认：`%LOCALAPPDATA%/SecureAuthenticator/vault.db`；偏好设置：同目录下的 `settings.json`。
@@ -66,6 +82,9 @@ pwsh -File ./SecureAuthenticator/scripts/Package-Portable.ps1
 
 ## 文档与边界
 
+- [打包与安全加固技术白皮书](docs/PACKAGING_AND_PROTECTION_TECH.md)
+- [Themida 最高防护系数配置指南](docs/THEMIDA_PROTECTION_GUIDE.md)
+- [绿色版使用说明](docs/PORTABLE.md)
 - [重构说明与开发指南](docs/DEVELOPMENT.md)
 - [浏览器安装与协议](docs/BROWSER.md)
 - [安全模型与存储格式](SECURITY.md)

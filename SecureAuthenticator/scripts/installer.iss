@@ -1,13 +1,13 @@
 ; Inno Setup 6 Script for Secure Authenticator
 ; Preprocessor definitions expected:
 ;   #define MyAppName "Secure Authenticator"
-;   #define MyAppVersion "0.2.1"
+;   #define MyAppVersion "0.2.2"
 ;   #define MyAppPublisher "Xiaorui"
 ;   #define MyAppURL "https://github.com/viertelo/xiaorui-2FA-key-manager"
 ;   #define MyAppExeName "SecureAuthenticator.WinUI.exe"
 ;   #define MySourceDir "..\artifacts\staging"
 ;   #define MyOutputDir "..\artifacts"
-;   #define MyOutputBaseFilename "SecureAuthenticator-0.2.1-win-x64-Setup"
+;   #define MyOutputBaseFilename "SecureAuthenticator-0.2.2-win-x64-Setup"
 ;   #define MyAppIcon "..\src\SecureAuthenticator.WinUI\Assets\AppIcon.ico"
 
 #ifndef MyAppName
@@ -15,7 +15,7 @@
 #endif
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.1"
+  #define MyAppVersion "0.2.2"
 #endif
 
 #ifndef MyAppPublisher
@@ -82,7 +82,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "registerbrowser"; Description: "Register Native Messaging for Chrome / Edge / Firefox extensions"; GroupDescription: "Browser Integration:"; Flags: unchecked
 
 [Files]
 Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -93,7 +92,6 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Assets\AppIcon.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\Register-BrowserHost.ps1"" -Browser All"; Description: "Register Browser Host Native Messaging"; Flags: runhidden; Tasks: registerbrowser
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]

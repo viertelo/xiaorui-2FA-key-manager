@@ -1,4 +1,7 @@
-param([switch]$Publish)
+param(
+    [switch]$Publish,
+    [switch]$RequireNode
+)
 $ErrorActionPreference = 'Stop'
 $solutionRoot = Split-Path $PSScriptRoot -Parent
 Push-Location $solutionRoot
@@ -11,7 +14,11 @@ try {
     if (Get-Command node -ErrorAction SilentlyContinue) {
         node tests/Verify-Qr.cjs artifacts/qr-fixture.json
         if ($LASTEXITCODE -ne 0) { throw 'Browser QR test failed' }
-    } else { Write-Warning 'Node.js unavailable: browser decoder test skipped.' }
+    } elseif ($RequireNode) {
+        throw 'Node.js is required (-RequireNode) to run browser QR decoder verification.'
+    } else {
+        Write-Warning 'Node.js unavailable: browser decoder test skipped.'
+    }
     if ($Publish) {
         dotnet publish src/SecureAuthenticator.WinUI/SecureAuthenticator.WinUI.csproj -c Release -r win-x64 --self-contained true -o artifacts/desktop
         if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed' }

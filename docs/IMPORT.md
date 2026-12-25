@@ -1,6 +1,6 @@
 # 导入 CSV 与旧版备份
 
-点击主界面“导入文件”，选择 .csv、.tsv、.sav 或 .json。文件上限 4 MiB。文本支持 UTF-8（可含 BOM）、带 BOM 的 UTF-16 LE/BE。
+点击主界面“导入文件”，选择 .csv、.tsv、.sav 或 .json。文件上限 65 MiB。文本支持 UTF-8（可含 BOM）、带 BOM 的 UTF-16 LE/BE。
 
 ## CSV
 

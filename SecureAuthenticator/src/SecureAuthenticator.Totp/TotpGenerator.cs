@@ -31,6 +31,8 @@ public sealed class TotpGenerator : ITotpGenerator
     public int GetRemainingSeconds(int period = 30, DateTimeOffset? timestamp = null)
     {
         if (period is not (30 or 60)) throw new ArgumentOutOfRangeException(nameof(period));
-        return period - (int)((timestamp ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds() % period);
+        long seconds = (timestamp ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
+        if (seconds < 0) throw new ArgumentOutOfRangeException(nameof(timestamp));
+        return period - (int)(seconds % period);
     }
 }

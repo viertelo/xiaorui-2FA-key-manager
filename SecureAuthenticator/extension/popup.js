@@ -22,8 +22,12 @@ document.getElementById('scan').addEventListener('click', async () => {
     const context = canvas.getContext('2d', { willReadFrequently: true });
     context.drawImage(image, 0, 0);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-    const result = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'attemptBoth' });
-    pixels.data.fill(0); context.clearRect(0, 0, canvas.width, canvas.height); image.src = '';
+    let result;
+    try {
+      result = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'attemptBoth' });
+    } finally {
+      pixels.data.fill(0); context.clearRect(0, 0, canvas.width, canvas.height); canvas.width = 0; canvas.height = 0; image.src = '';
+    }
     if (!result?.data.startsWith('otpauth://totp/')) {
       status.textContent = '未找到 TOTP 二维码。请让目标二维码完整显示在页面中，或使用桌面图片导入。'; return;
     }

@@ -309,6 +309,221 @@ try
     {
         await File.WriteAllTextAsync(args[1], JsonSerializer.Serialize(new { uri = qrUri, width = qr.Width, height = qr.Height, pixels = Convert.ToBase64String(qr.Pixels) }));
     }
+    // M0 TASK-005: Concurrency, non-blocking Lock() under external SQLite write lock (ADR-001 / GF-001, GF-005)
+    string lockDbPath = Path.Combine(root, "lock_contention.db");
+    using (var lockVault = new VaultService(crypto, lockDbPath))
+    {
+        await lockVault.InitializeAsync();
+        await lockVault.SetupVaultAsync(password);
+        await lockVault.AddEntryAsync(Entry(99));
+        var addedId = (await lockVault.GetEntriesAsync()).Single().Id;
+        using (var blocker = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = lockDbPath, Pooling = false }.ToString()))
+        {
+            blocker.Open();
+            using var beginCmd = blocker.CreateCommand();
+            beginCmd.CommandText = "BEGIN EXCLUSIVE";
+            beginCmd.ExecuteNonQuery();
+
+            var swCall = System.Diagnostics.Stopwatch.StartNew();
+            Task queuedDelete = lockVault.DeleteEntryAsync(addedId);
+            swCall.Stop();
+            Check(swCall.ElapsedMilliseconds < 250 && !queuedDelete.IsCompleted, "Vault write offloaded off caller thread during SQLite lock");
+
+            await Task.Delay(50);
+            var swLock = System.Diagnostics.Stopwatch.StartNew();
+            lockVault.Lock();
+            swLock.Stop();
+            Check(swLock.ElapsedMilliseconds < 100 && !lockVault.IsUnlocked, "Lock() is non-blocking (<100ms) under SQLite contention");
+
+            using var rbCmd = blocker.CreateCommand();
+            rbCmd.CommandText = "ROLLBACK";
+            rbCmd.ExecuteNonQuery();
+            await Reject(() => queuedDelete, "queued write aborts after Lock()");
+        }
+        Check(await lockVault.UnlockAsync(password), "vault unlocks cleanly after cancelled write");
+        Check((await lockVault.GetEntriesAsync()).Count() == 1, "cancelled write did not delete entry");
+        var fetched = await lockVault.GetEntryAsync(addedId);
+        Check(fetched.Id == addedId && fetched.Secret == Entry(99).Secret, "GetEntryAsync returns target entry");
+        await Reject(() => lockVault.GetEntryAsync(99999), "GetEntryAsync rejects missing id");
+    }
+
+    // M0 TASK-005: Strict DTO rejection (missing, null, unmapped) & StrictJson maxLength (ADR-002 / GF-004, GF-008)
+    var backupSvc = new BackupService(crypto);
+    {
+        var (bkKey, bkSalt) = await crypto.DeriveKeyAsync(password);
+        try
+        {
+            string WrapBackup(string innerJson) => JsonSerializer.Serialize(new BackupEnvelope
+            {
+                Salt = Convert.ToBase64String(bkSalt),
+                Payload = crypto.Encrypt(innerJson, bkKey)
+            });
+            await Reject(() => backupSvc.ImportAsync(WrapBackup("[{\"Issuer\":\"S\",\"AccountName\":\"a@b\",\"Secret\":\"JBSWY3DPEHPK3PXP\"}]"), password),
+                "strict BackupEntryDto rejects missing Algorithm/Digits/Period");
+            await Reject(() => backupSvc.ImportAsync(WrapBackup("[{\"Issuer\":\"S\",\"AccountName\":\"a@b\",\"Secret\":\"JBSWY3DPEHPK3PXP\",\"Algorithm\":null,\"Digits\":6,\"Period\":30,\"Favorite\":false,\"CreatedAt\":\"2026-01-01T00:00:00Z\",\"UpdatedAt\":\"2026-01-01T00:00:00Z\"}]"), password),
+                "strict BackupEntryDto rejects null Algorithm");
+            await Reject(() => backupSvc.ImportAsync(WrapBackup("[{\"Issuer\":\"S\",\"AccountName\":\"a@b\",\"Secret\":\"JBSWY3DPEHPK3PXP\",\"Algorithm\":\"SHA1\",\"Digits\":6,\"Period\":30,\"Favorite\":false,\"CreatedAt\":\"2026-01-01T00:00:00Z\",\"UpdatedAt\":\"2026-01-01T00:00:00Z\",\"Unknown\":1}]"), password),
+                "strict BackupEntryDto rejects unmapped property");
+            await Reject(() => backupSvc.ImportAsync("{\"Format\":\"SecureAuthenticator.Backup\",\"Version\":1,\"Kdf\":\"Argon2id\",\"MemoryKiB\":65536,\"Iterations\":3,\"Parallelism\":4,\"Salt\":null,\"Payload\":\"abc\"}", password),
+                "strict BackupEnvelope rejects null Salt");
+            await Reject(() => backupSvc.ImportAsync("{\"format\":123}", password),
+                "BackupService rejects non-string format property");
+        }
+        finally { crypto.SecureClear(bkKey); }
+        await Reject(() => { StrictJson.Parse("{\"a\":1}", maxLength: 3); return Task.CompletedTask; }, "StrictJson enforces custom maxLength");
+        using (var okDoc = StrictJson.Parse("{\"a\":1}", maxLength: 100))
+            Check(okDoc.RootElement.GetProperty("a").GetInt32() == 1, "StrictJson accepts payload within custom maxLength");
+    }
+
+    // CQ-006: Vault v2 EntryRecordDto & VaultHeader strict negative tests
+    {
+        string badVaultPath = Path.Combine(root, "strict_v2.db");
+        using (var sv = new VaultService(crypto, badVaultPath))
+        {
+            await sv.InitializeAsync();
+            await sv.SetupVaultAsync(password);
+        }
+        byte[] vaultDataKey;
+        string origHeaderJson;
+        using (var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = badVaultPath, Pooling = false }.ToString()))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT Header FROM SecureVault WHERE Id=1";
+            origHeaderJson = (string)cmd.ExecuteScalar()!;
+            var hdr = JsonSerializer.Deserialize<VaultHeader>(origHeaderJson)!;
+            var (k, _) = await crypto.DeriveKeyAsync(password, Convert.FromBase64String(hdr.Salt));
+            try { vaultDataKey = Convert.FromBase64String(crypto.Decrypt(hdr.WrappedKey, k)); }
+            finally { crypto.SecureClear(k); }
+        }
+        try
+        {
+            foreach (string badPayloadJson in new[] {
+                "[{\"Id\":1,\"Issuer\":\"S\",\"AccountName\":\"a@b\",\"Secret\":\"JBSWY3DPEHPK3PXP\"}]",
+                "[{\"Id\":1,\"Issuer\":\"S\",\"AccountName\":\"a@b\",\"Secret\":\"JBSWY3DPEHPK3PXP\",\"Algorithm\":null,\"Digits\":6,\"Period\":30,\"Favorite\":false,\"CreatedAt\":\"2026-01-01T00:00:00Z\",\"UpdatedAt\":\"2026-01-01T00:00:00Z\"}]",
+                "[{\"Id\":1,\"Issuer\":\"S\",\"AccountName\":\"a@b\",\"Secret\":\"JBSWY3DPEHPK3PXP\",\"Algorithm\":\"SHA1\",\"Digits\":6,\"Period\":30,\"Favorite\":false,\"CreatedAt\":\"2026-01-01T00:00:00Z\",\"UpdatedAt\":\"2026-01-01T00:00:00Z\",\"Extra\":1}]" })
+            {
+                using (var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = badVaultPath, Pooling = false }.ToString()))
+                {
+                    c.Open();
+                    using var cmd = c.CreateCommand();
+                    cmd.CommandText = "UPDATE SecureVault SET Header=$h, Payload=$p WHERE Id=1";
+                    cmd.Parameters.AddWithValue("$h", origHeaderJson);
+                    cmd.Parameters.AddWithValue("$p", crypto.Encrypt(badPayloadJson, vaultDataKey));
+                    cmd.ExecuteNonQuery();
+                }
+                using var sv = new VaultService(crypto, badVaultPath);
+                await Reject(() => sv.UnlockAsync(password), "strict Vault v2 EntryRecordDto rejects missing/null/unmapped field");
+            }
+            using (var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = badVaultPath, Pooling = false }.ToString()))
+            {
+                c.Open();
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = "UPDATE SecureVault SET Header=$h WHERE Id=1";
+                cmd.Parameters.AddWithValue("$h", "{\"Version\":2,\"Kdf\":\"Argon2id\",\"MemoryKiB\":65536,\"Iterations\":3,\"Parallelism\":4,\"Salt\":null,\"WrappedKey\":\"abc\"}");
+                cmd.ExecuteNonQuery();
+            }
+            using (var sv = new VaultService(crypto, badVaultPath))
+                await Reject(() => sv.UnlockAsync(password), "strict VaultHeader rejects null Salt");
+        }
+        finally { crypto.SecureClear(vaultDataKey); }
+    }
+
+    // M0 TASK-005: Monotonic ClipboardGuard (ADR-003 / GF-006)
+    {
+        long tick = 1000;
+        uint seq = 10;
+        int clearCalls = 0;
+        int failRemaining = 0;
+        int sleeps = 0;
+        var guard = new ClipboardGuard(
+            () => tick,
+            () => seq,
+            () => { clearCalls++; if (failRemaining > 0) { failRemaining--; throw new IOException("clipboard busy"); } },
+            _ => sleeps++);
+        guard.RecordCopy(30_000);
+        tick = 30_999; guard.ClearIfExpired();
+        Check(clearCalls == 0 && guard.IsOwned, "ClipboardGuard stays armed before 30s");
+        tick = 31_000; guard.ClearIfExpired();
+        Check(clearCalls == 1 && !guard.IsOwned, "ClipboardGuard clears at 30s monotonic tick");
+
+        guard.RecordCopy(30_000);
+        seq = 11;
+        tick += 30_000; guard.ClearIfExpired();
+        Check(clearCalls == 1 && !guard.IsOwned, "ClipboardGuard does not clobber newer clipboard content");
+
+        failRemaining = 1;
+        guard.RecordCopy(30_000);
+        guard.ClearOnLock();
+        Check(guard.IsOwned && clearCalls == 2, "ClearOnLock retains ownership on transient contention");
+        tick += 1000; guard.ClearIfExpired();
+        Check(!guard.IsOwned && clearCalls == 3, "Tick retries on very next second after lock contention");
+
+        failRemaining = 2;
+        guard.RecordCopy(30_000);
+        Check(guard.ClearOnClose(3, 50) && !guard.IsOwned && sleeps == 2, "ClearOnClose retries synchronously up to 3 times");
+
+        var midChangeGuard = new ClipboardGuard(
+            () => tick,
+            () => seq,
+            () => { seq++; throw new IOException("busy"); },
+            _ => sleeps++);
+        midChangeGuard.RecordCopy(30_000);
+        Check(midChangeGuard.ClearOnClose(3, 50) && !midChangeGuard.IsOwned, "ClearOnClose aborts retry when sequence changes mid-retry");
+    }
+
+    // M0 TASK-005: AppPreferences atomic save & fault injection (ADR-003 / GF-003, GF-007)
+    {
+        string prefDir = Path.Combine(root, "prefs");
+        string prefFile = Path.Combine(prefDir, "settings.json");
+        var prefs = new AppPreferences { Theme = 2, AutoLockMinutes = 15 };
+        prefs.Save(prefFile);
+        var loaded = AppPreferences.Load(prefFile);
+        Check(loaded.Theme == 2 && loaded.AutoLockMinutes == 15, "AppPreferences atomic save/load roundtrip");
+
+        string badTarget = Path.Combine(prefDir, "blocked_dir");
+        Directory.CreateDirectory(badTarget);
+        bool saveFailed = false;
+        try { prefs.Save(badTarget); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { saveFailed = true; }
+        Check(saveFailed, "AppPreferences.Save throws when target is directory");
+        Check(Directory.GetFiles(prefDir, "*.tmp").Length == 0, "AppPreferences.Save leaves zero .tmp files after failure");
+    }
+
+    // M0 TASK-005: CsvImportService cooperative cancellation (GF-012)
+    {
+        using var cancelledCts = new CancellationTokenSource();
+        cancelledCts.Cancel();
+        bool cancelled = false;
+        try { CsvImportService.Parse("issuer,account,secret\nSvc,user@test,JBSWY3DPEHPK3PXP\n", cancelledCts.Token); }
+        catch (OperationCanceledException) { cancelled = true; }
+        Check(cancelled, "CsvImportService.Parse honors CancellationToken");
+    }
+
+    // NEXT-BUG-004: Edge-case coverage (TotpGenerator, CryptoService, ImportFile BOM, AppPreferences fallback)
+    {
+        await Reject(() => { totp.GetRemainingSeconds(30, DateTimeOffset.FromUnixTimeSeconds(-1)); return Task.CompletedTask; }, "GetRemainingSeconds rejects negative timestamp");
+        await Reject(() => { totp.GetRemainingSeconds(45); return Task.CompletedTask; }, "GetRemainingSeconds rejects invalid period");
+        await Reject(() => crypto.DeriveKeyAsync(new string('x', 1025)), "DeriveKeyAsync rejects password > 1024 chars");
+        await Reject(() => crypto.DeriveKeyAsync(password, new byte[8]), "DeriveKeyAsync rejects invalid salt length");
+        await Reject(() => { crypto.Decrypt(Convert.ToBase64String(new byte[10]), new byte[32]); return Task.CompletedTask; }, "Decrypt rejects envelope < 28 bytes");
+
+        using (var utf8Bom = new MemoryStream([0xEF, 0xBB, 0xBF, (byte)'a', (byte)'b']))
+            Check(await ImportFile.ReadAsync(utf8Bom) == "ab", "ImportFile strips UTF-8 BOM");
+        using (var utf16Be = new MemoryStream([0xFE, 0xFF, 0x00, (byte)'A', 0x00, (byte)'B']))
+            Check(await ImportFile.ReadAsync(utf16Be) == "AB", "ImportFile decodes UTF-16 BE BOM");
+
+        string badPref = Path.Combine(root, "corrupt_settings.json");
+        await File.WriteAllTextAsync(badPref, "{invalid-json");
+        var fallback1 = AppPreferences.Load(badPref);
+        Check(fallback1.Theme == 0 && fallback1.AutoLockMinutes == 5, "AppPreferences.Load falls back on corrupt JSON");
+        await File.WriteAllTextAsync(badPref, "{\"Theme\":99,\"AutoLockMinutes\":7}");
+        var fallback2 = AppPreferences.Load(badPref);
+        Check(fallback2.Theme == 0 && fallback2.AutoLockMinutes == 5, "AppPreferences.Load falls back on out-of-range values");
+        var cloned = new AppPreferences { Theme = 1, AutoLockMinutes = 30 }.Clone();
+        Check(cloned.Theme == 1 && cloned.AutoLockMinutes == 30, "AppPreferences.Clone preserves fields");
+    }
+
     Console.WriteLine($"SUCCESS: {passed} checks passed.");
 }
 finally

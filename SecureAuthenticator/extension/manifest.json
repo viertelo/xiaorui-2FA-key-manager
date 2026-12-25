@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Secure Authenticator",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "将当前页面的验证器二维码或 otpauth URI 发送到本地桌面端，确认后保存。",
-  "permissions": ["nativeMessaging", "activeTab", "scripting"],
+  "permissions": ["nativeMessaging", "activeTab"],
   "action": { "default_popup": "popup.html", "default_title": "Secure Authenticator" }
 }

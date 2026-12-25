@@ -1,5 +1,10 @@
-param([string]$ZipPath = (Join-Path $PSScriptRoot '../artifacts/SecureAuthenticator-0.2.1-win-x64-portable.zip'))
+param([string]$ZipPath = '')
 $ErrorActionPreference = 'Stop'
+if (-not $ZipPath) {
+    [xml]$propsXml = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../Directory.Build.props') -Raw -Encoding utf8
+    $version = ($propsXml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
+    $ZipPath = Join-Path $PSScriptRoot "../artifacts/SecureAuthenticator-$version-win-x64-portable.zip"
+}
 $zip = (Resolve-Path -LiteralPath $ZipPath).Path
 $root = Join-Path (Split-Path $zip -Parent) ('portable-verify-' + [Guid]::NewGuid().ToString('N'))
 [IO.Compression.ZipFile]::ExtractToDirectory($zip, $root)

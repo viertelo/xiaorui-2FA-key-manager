@@ -1,19 +1,33 @@
 param(
-    [string]$Version = '0.2.1',
+    [string]$Version = '',
     [string]$ThemidaPath = '',
     [string]$ProjectTmd = '',
     [switch]$SkipThemida,
     [switch]$SkipTests,
-    [switch]$OpenThemidaGui
+    [switch]$OpenThemidaGui,
+    [switch]$RequireNode
 )
 
 $ErrorActionPreference = 'Stop'
+$solutionRoot = Split-Path $PSScriptRoot -Parent
 
-if ($Version -notmatch '^\d+\.\d+\.\d+([.-][a-zA-Z0-9.-]+)?$') {
-    throw "Invalid version format: $Version. Expected semver like '0.2.1'."
+if (-not $Version) {
+    [xml]$propsXml = Get-Content -LiteralPath (Join-Path $solutionRoot 'Directory.Build.props') -Raw -Encoding utf8
+    $Version = ($propsXml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
 }
 
-$solutionRoot = Split-Path $PSScriptRoot -Parent
+if ($Version -notmatch '^\d+\.\d+\.\d+([.-][a-zA-Z0-9.-]+)?$') {
+    throw "Invalid version format: $Version. Expected semver like '0.2.2'."
+}
+
+# Assert extension version parity with product version
+$extManifest = Get-Content -LiteralPath (Join-Path $solutionRoot 'extension/manifest.json') -Raw -Encoding utf8 | ConvertFrom-Json
+$extPkg = Get-Content -LiteralPath (Join-Path $solutionRoot 'extension/package.json') -Raw -Encoding utf8 | ConvertFrom-Json
+$extLock = Get-Content -LiteralPath (Join-Path $solutionRoot 'extension/package-lock.json') -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+if ($extManifest.version -ne $Version -or $extPkg.version -ne $Version -or $extLock['version'] -ne $Version) {
+    throw "Version drift detected: Directory.Build.props=$Version, manifest=$($extManifest.version), package.json=$($extPkg.version), package-lock=$($extLock['version'])."
+}
+
 $artifacts = Join-Path $solutionRoot 'artifacts'
 New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
 
@@ -25,7 +39,7 @@ Write-Host "==========================================================" -Foregro
 # Step 1: Solution Build and Automated Testing
 if (-not $SkipTests) {
     Write-Host "[1/5] Building solution and executing test suite..." -ForegroundColor Cyan
-    & (Join-Path $PSScriptRoot 'Build.ps1')
+    & (Join-Path $PSScriptRoot 'Build.ps1') -RequireNode:$RequireNode
     if ($LASTEXITCODE -ne 0) {
         throw 'Build or test verification failed. Aborting package creation.'
     }
@@ -76,16 +90,35 @@ try {
         Copy-Item -LiteralPath $extVendor -Destination $extensionStaging -Recurse
     }
 
-    # Copy Companion Scripts & Docs
+    # Copy Companion Scripts & Docs (including all offline docs referenced by SECURITY.md)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Register-BrowserHost.ps1') -Destination $staging
     $docSec = Join-Path $solutionRoot '../SECURITY.md'
     if (Test-Path -LiteralPath $docSec) {
         Copy-Item -LiteralPath $docSec -Destination $staging
     }
-    $docReadme = Join-Path $solutionRoot '../README.md'
-    if (Test-Path -LiteralPath $docReadme) {
-        Copy-Item -LiteralPath $docReadme -Destination (Join-Path $staging 'README.md')
+    $docsStaging = Join-Path $staging 'docs'
+    New-Item -ItemType Directory -Force -Path $docsStaging | Out-Null
+    foreach ($doc in @('IMPORT.md', 'SECURITY-REVIEW-2026-09-14.md')) {
+        $docSrc = Join-Path $solutionRoot "../docs/$doc"
+        if (Test-Path -LiteralPath $docSrc) {
+            Copy-Item -LiteralPath $docSrc -Destination $docsStaging
+        }
     }
+    foreach ($md in @((Join-Path $staging 'SECURITY.md'), (Join-Path $docsStaging 'IMPORT.md'), (Join-Path $docsStaging 'SECURITY-REVIEW-2026-09-14.md'))) {
+        if (-not (Test-Path -LiteralPath $md)) { continue }
+        $text = Get-Content -LiteralPath $md -Raw -Encoding utf8
+        foreach ($m in [regex]::Matches($text, '\[[^\]]+\]\(([^)]+)\)')) {
+            $target = $m.Groups[1].Value.Trim()
+            if ($target -match '^(https?://|mailto:|#)') { continue }
+            $pathOnly = ($target -split '#')[0]
+            if (-not $pathOnly.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $resolved = Join-Path (Split-Path $md -Parent) $pathOnly
+            if (-not (Test-Path -LiteralPath $resolved)) {
+                throw "Broken offline doc link in $(Split-Path $md -Leaf): '$target' -> '$resolved'"
+            }
+        }
+    }
+    # Repo-root README.md references developer/design docs not shipped in installer; ship SECURITY.md + docs/*.md only.
 
     # Remove any unneeded debug/runtime/temporary artifacts
     $unsafeFiles = Get-ChildItem -LiteralPath $staging -Recurse -File |
@@ -186,7 +219,8 @@ try {
         }
     }
 
-    if ($resolvedTmd -and (Test-Path -LiteralPath $resolvedTmd)) {
+    $themidaApplied = $false
+    if (-not $SkipThemida -and $ThemidaPath -and (Test-Path -LiteralPath $ThemidaPath) -and $resolvedTmd -and (Test-Path -LiteralPath $resolvedTmd)) {
         Write-Host "  -> Found Themida project: $resolvedTmd" -ForegroundColor Green
         $themidaReturnCodes = @{
             0 = 'Protection successful'
@@ -216,6 +250,7 @@ try {
             Move-Item -LiteralPath $unprotectedWinUI -Destination $targetWinUI -Force
         } else {
             Write-Host "  [OK] SecureAuthenticator.WinUI.exe successfully protected by Themida!" -ForegroundColor Green
+            $themidaApplied = $true
             Remove-Item -LiteralPath $unprotectedWinUI -Force -ErrorAction SilentlyContinue
         }
 
@@ -328,7 +363,7 @@ try {
         InstallerPath = $setupExePath
         SizeMB        = $sizeMb
         SHA256        = $sha256
-        ThemidaUsed   = [bool]($resolvedTmd -ne $null)
+        ThemidaUsed   = $themidaApplied
     }
 
 } finally {

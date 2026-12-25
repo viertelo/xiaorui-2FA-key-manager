@@ -21,7 +21,7 @@ public static class CsvImportService
         ["period"]="period", ["周期"]="period", ["favorite"]="favorite"
     };
 
-    public static CsvImportResult Parse(string content)
+    public static CsvImportResult Parse(string content, CancellationToken cancellationToken = default)
     {
         if (content.Length > ImportFile.MaximumBytes) throw new FormatException("导入文件超过容量上限。");
         content = content.TrimStart('\uFEFF');
@@ -45,6 +45,7 @@ public static class CsvImportService
         {
             while (!parser.EndOfData)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (++row > MaximumRows + 1) throw new FormatException($"CSV 超过 {MaximumRows} 行。");
                 var fields = ReadFields(parser, row);
                 if (fields == null) break;

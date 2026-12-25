@@ -47,7 +47,7 @@ dotnet SecureAuthenticator/tests/SecureAuthenticator.Tests/bin/Release/net10.0/S
 
 ## 绿色版 ZIP
 
-`SecureAuthenticator/artifacts/SecureAuthenticator-0.2.1-win-x64-portable.zip`
+`SecureAuthenticator/artifacts/SecureAuthenticator-0.2.2-win-x64-portable.zip`
 
 完整解压后双击 `SecureAuthenticator.WinUI.exe`。绿色版通过 `portable.mode` 将数据和设置保存在程序旁的 `Data` 目录，不需要安装运行时。备份／升级前请关闭程序并保留 `Data`。
 
@@ -61,7 +61,7 @@ pwsh -File ./SecureAuthenticator/scripts/Package-Portable.ps1
 
 ## 安装版应用（Inno Setup + Themida 加壳加固）
 
-`SecureAuthenticator/artifacts/SecureAuthenticator-0.2.1-win-x64-Setup.exe`
+`SecureAuthenticator/artifacts/SecureAuthenticator-0.2.2-win-x64-Setup.exe`
 
 采用 **Inno Setup 6** 现代安装向导，内置 `lzma2/ultra64` 固实压缩（体积仅 ~82.8MB），并集成 **Themida** 深度虚拟机加壳（Multi-VM、反调试、反内存 Dump、入口点混淆）。安装版自动隔离并安全保全 `%LOCALAPPDATA%/SecureAuthenticator` 中的保险库数据，覆盖升级零数据丢失风险。
 

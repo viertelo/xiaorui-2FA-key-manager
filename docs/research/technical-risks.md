@@ -1,0 +1,19 @@
+# Technical Risk Register (EGM Phase 2)
+
+> **Governance Mode**: EGM Mode B — Phase 2  
+> **Baseline Commit**: `603f092` (`main`)
+
+---
+
+| Risk ID | Area | Likelihood | Impact | Description & Root Cause | Mitigation Strategy | Status |
+| :--- | :--- | :---: | :---: | :--- | :--- | :---: |
+| `RISK-001` | Toolchain (`REQ-FIX-009`) | **High** | **High** | `global.json` pins `.NET SDK 10.0.300` (`latestFeature`), while host has only `11.0.101`, blocking all local builds and regression tests. | Resolve via `OQ-001` (install `.NET 10.0.x` SDK or verify `latestMajor` roll-forward with WinUI publish). | **Active Blocker** |
+| `RISK-002` | Concurrency / Lock (`REQ-FIX-001`) | Medium | **High** | Synchronous SQLite operations on UI thread with 30s default timeout can delay `WTS_SESSION_LOCK` / idle auto-lock handling when DB is contended. | Serialized background queue + 5s busy timeout + non-blocking `Lock()` that increments `_generation` and cancels queued writes. | Open (`M0`) |
+| `RISK-003` | Backup Data Integrity (`REQ-FIX-002`) | Low | **High** | Missing `algorithm`/`digits`/`period` in a v1 `.sav` or Vault v2 JSON silently falls back to `SHA1`/`6`/`30`, potentially generating wrong OTP codes without warning. | Strict `[JsonRequired]` persistence DTO (`EntryRecordDto`); keep defaults exclusively in legacy migration & CSV import. | Open (`M0`) |
+| `RISK-004` | Partial Failure UX (`REQ-FIX-003`) | Low | Medium | Password change commits to SQLite before `settings.json` writes; if `settings.json` fails, user sees generic error and may believe password did not change. | Clear password inputs immediately after DB commit; update `_preferences` only after disk write; display explicit partial-success notice. | Open (`M0`) |
+| `RISK-005` | Clipboard Exposure (`REQ-FIX-004`) | Low | Medium | Wall-clock `UtcNow` can be extended by clock rollback; clipboard contention on exit skips clear permanently. | Switch to `Environment.TickCount64` monotonic clock + bounded close retry (`ClipboardGuard`). | Open (`M0`) |
+| `RISK-006` | Authenticode & SmartScreen (`REQ-FIX-010`) | **High** | Medium | Shipped EXEs and Setup installer are `NotSigned`; Windows SmartScreen warns users and SHA-256 alone does not prove publisher identity if mirror is compromised. | Wire `signtool` via `build.secrets.local.json` when cert is provisioned, or explicitly disclose `NotSigned` in Phase 11 `GO/NO-GO` report. | Open (`OQ-004`) |
+| `RISK-007` | Themida + CoreCLR Compatibility | Medium | **High** | Aggressive Themida Multi-VM / Anti-Dump settings on `.NET 10` AppHost + Windows App SDK 1.8 can trigger false-positive AV blocks or startup crashes on clean Windows 10/11 hosts. | Keep `-SkipThemida` clean path in CI; test every `.tmd` profile on a clean Windows VM before public release (`Unverified` today). | `Unverified` |
+| `RISK-008` | Supply Chain & CI Drift (`REQ-FIX-005`) | Medium | Medium | Mutable `@v4` Actions tags, unspecified `permissions`, optional Node.js QR test, and no automated vulnerability gate in `.github/workflows/build.yml`. | Pin Actions by commit SHA, set `permissions: { contents: read }`, require Node.js + `Verify-Qr.cjs`, add NuGet/npm vulnerability audit. | Open (`M1`) |
+| `RISK-009` | Repo `LICENSE` Attribution | Low | Low | Root `LICENSE` still states `Copyright (c) 2017 Microsoft Docs` from the WinUI tutorial base; product copyright/attribution is unclear. | Review and clarify copyright header / dual-attribution notice before public release. | Open (Maintainer) |
+| `RISK-010` | IPC Same-User Boundary | Low | Medium | `CurrentUserOnly` Named Pipe restricts cross-user access, but another malicious process under the same Windows user can still trigger the desktop confirmation dialog (by design, documented in `SECURITY.md`). | Preserve mandatory interactive desktop confirmation dialog; never expose OTP read/export/autofill over IPC without explicit threat-model redesign. | Accepted Boundary |

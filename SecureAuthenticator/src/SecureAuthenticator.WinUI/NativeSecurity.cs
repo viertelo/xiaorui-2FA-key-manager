@@ -12,8 +12,13 @@ internal sealed class NativeSecurity : IDisposable
             if (msg == 0x02B1 && w == 7 || msg == 0x0218 && w == 4) onLock(); // WTS_SESSION_LOCK / PBT_APMSUSPEND
             return DefSubclassProc(h, msg, w, l);
         };
-        if (!SetWindowSubclass(hwnd, _callback, 1, 0) || !WTSRegisterSessionNotification(hwnd, 0))
+        if (!SetWindowSubclass(hwnd, _callback, 1, 0))
             throw new InvalidOperationException("无法注册 Windows 锁屏通知。");
+        if (!WTSRegisterSessionNotification(hwnd, 0))
+        {
+            RemoveWindowSubclass(hwnd, _callback, 1);
+            throw new InvalidOperationException("无法注册 Windows 锁屏通知。");
+        }
     }
     public static uint ClipboardSequence => GetClipboardSequenceNumber();
     public static uint IdleMilliseconds

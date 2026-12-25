@@ -1,17 +1,36 @@
 name: Windows build
+
 on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '10.0.x'
-      - name: Build, test and publish
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Extension dependency audit
+        working-directory: SecureAuthenticator/extension
         shell: pwsh
-        run: ./SecureAuthenticator/scripts/Package-Portable.ps1
-      - uses: actions/upload-artifact@v4
+        run: npm audit --omit=dev --audit-level=high
+      - name: Build, test and package portable ZIP
+        shell: pwsh
+        env:
+          CI: 'true'
+        run: ./SecureAuthenticator/scripts/Package-Portable.ps1 -RequireNode
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: SecureAuthenticator-win-x64
           path: |

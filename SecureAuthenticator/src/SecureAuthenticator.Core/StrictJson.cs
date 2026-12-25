@@ -2,9 +2,9 @@ using System.Text.Json;
 namespace SecureAuthenticator.Core;
 public static class StrictJson
 {
-    public static JsonDocument Parse(string text)
+    public static JsonDocument Parse(string text, int maxLength = CapacityLimits.MaximumJsonCharacters)
     {
-        if (text.Length > CapacityLimits.MaximumJsonCharacters) throw new FormatException("JSON 文件过大。");
+        if (text.Length > maxLength) throw new FormatException("JSON 文件过大。");
         JsonDocument? document = null;
         try
         {

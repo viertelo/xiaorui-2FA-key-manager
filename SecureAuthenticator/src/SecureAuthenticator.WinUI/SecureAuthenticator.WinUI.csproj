@@ -10,8 +10,8 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
-    <WindowsPackageType>None</WindowsPackageType>
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WindowsPackageType Condition="'$(BuildMsix)' != 'true'">None</WindowsPackageType>
+    <WindowsAppSDKSelfContained Condition="'$(BuildMsix)' != 'true'">true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
     <PublishTrimmed>false</PublishTrimmed>
     <PublishReadyToRun>false</PublishReadyToRun>
@@ -32,5 +32,6 @@
     <Compile Remove="Views/**/*.cs;ViewModels/**/*.cs;MainPage.xaml.cs;Helpers/**/*.cs" />
     <Page Remove="Views/**/*.xaml;MainPage.xaml" />
     <Content Update="Assets/AppIcon.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Assets/AppIcon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

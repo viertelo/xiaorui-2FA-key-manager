@@ -5,7 +5,7 @@ namespace SecureAuthenticator.Core;
 /// </summary>
 public static class CapacityLimits
 {
-    /// <summary>单库与单备份最大支持的条目总数（Free 限制由 UI / 服务层独立约束）。</summary>
+    /// <summary>单库与单备份最大支持的条目总数（完全免费，无账号付费阶梯限制）。</summary>
     public const int MaximumEntries = 10000;
 
     /// <summary>Issuer 与 AccountName 字段的最大字符数。</summary>

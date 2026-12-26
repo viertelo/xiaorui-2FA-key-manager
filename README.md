@@ -1,6 +1,6 @@
 # Secure Authenticator
 
-基于 **C# 14、.NET 10、WinUI 3 与 Windows App SDK** 的 Windows 本地 2FA 验证器。当前交付为离线 Free 版本，每个保险库最多新增至 10 个账号。激活尚未接入。
+基于 **C# 14、.NET 10、WinUI 3 与 Windows App SDK** 的 Windows 本地 2FA 验证器。**完全免费开源、本地离线运行、无账号数量付费限制、零云端同步与零遥测**。
 
 ## 已实现
 
@@ -82,6 +82,8 @@ pwsh -File ./SecureAuthenticator/scripts/Package-ProtectedInstaller.ps1
 
 ## 文档与边界
 
+- [Microsoft Store 上架与发布指南](docs/STORE_SUBMISSION_GUIDE.md)
+- [隐私政策](PRIVACY.md)
 - [打包与安全加固技术白皮书](docs/PACKAGING_AND_PROTECTION_TECH.md)
 - [Themida 最高防护系数配置指南](docs/THEMIDA_PROTECTION_GUIDE.md)
 - [绿色版使用说明](docs/PORTABLE.md)
@@ -92,7 +94,7 @@ pwsh -File ./SecureAuthenticator/scripts/Package-ProtectedInstaller.ps1
 - [本次安全复核](docs/SECURITY-REVIEW-2026-09-14.md)
 - 原始需求：[完整设计文档](Secure%20Authenticator%20—%20完整开发设计文档.md)
 
-尚未交付：许可证服务／Pro、摄像头扫描、浏览器取码与自动填充、签名 MSIX、扩展商店发行。浏览器 Chrome／Edge／Firefox 的安装与完整交互验收需要在各浏览器中执行，当前没有声称完成跨浏览器实测。
+尚未交付：摄像头扫描、浏览器取码与自动填充、扩展商店发行、Windows Hello 解锁。浏览器 Chrome／Edge／Firefox 的安装与完整交互验收需要在各浏览器中执行，当前没有声称完成跨浏览器实测。
 
 `WinUINotes/` 是历史教程，与当前产品无关。`Views/`、`ViewModels/`、`MainPage.xaml` 等旧原型源文件暂保留但已排除编译，避免覆盖重构前的未提交修改。旧 `publish_output/` 不是当前交付物。
 

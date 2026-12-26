@@ -123,15 +123,15 @@ try
     vault.Lock();
     Check(!await vault.UnlockAsync(password) && await vault.UnlockAsync(newPassword), "only new password unlocks");
     Check((await vault.GetEntriesAsync()).Single().Secret == row.Secret, "password change preserves entries");
-    await vault.ImportEntriesAsync(Enumerable.Range(2, 9).Select(Entry));
-    Check((await vault.GetEntriesAsync()).Count() == 10, "Free allows ten");
-    await Reject(() => vault.AddEntryAsync(Entry(11)), "Free rejects eleven");
+    await vault.ImportEntriesAsync(Enumerable.Range(2, 11).Select(Entry));
+    Check((await vault.GetEntriesAsync()).Count() == 12, "unlimited free tier allows more than ten accounts");
     await vault.DeleteEntryAsync(row.Id);
-    await Reject(() => vault.ImportEntriesAsync([Entry(11), Entry(12)]), "over-limit import rejected atomically");
-    Check((await vault.GetEntriesAsync()).Count() == 9, "failed import unchanged");
-    await Reject(() => vault.ImportEntriesAsync([Entry(11), Entry(2)]), "duplicate import rejected atomically");
-    Check(!(await vault.GetEntriesAsync()).Any(e => e.Issuer == "Service11"), "no partial import");
-    await vault.AddEntryAsync(Entry(11));
+    await vault.DeleteEntryAsync((await vault.GetEntriesAsync()).First(e => e.Issuer == "Service12").Id);
+    Check((await vault.GetEntriesAsync()).Count() == 10, "delete reduces count accurately");
+    await Reject(() => vault.ImportEntriesAsync([Entry(20), Entry(2)]), "duplicate import rejected atomically");
+    Check(!(await vault.GetEntriesAsync()).Any(e => e.Issuer == "Service20"), "no partial import");
+    await Reject(() => vault.ImportEntriesAsync(Enumerable.Range(100, CapacityLimits.MaximumEntries).Select(Entry)), "over-capacity import (>10000) rejected atomically");
+    Check((await vault.GetEntriesAsync()).Count() == 10, "over-capacity failed import unchanged");
 
     var backup = new BackupService(crypto);
     var exported = await backup.ExportAsync(await vault.GetEntriesAsync(), password);
@@ -520,8 +520,16 @@ try
         await File.WriteAllTextAsync(badPref, "{\"Theme\":99,\"AutoLockMinutes\":7}");
         var fallback2 = AppPreferences.Load(badPref);
         Check(fallback2.Theme == 0 && fallback2.AutoLockMinutes == 5, "AppPreferences.Load falls back on out-of-range values");
-        var cloned = new AppPreferences { Theme = 1, AutoLockMinutes = 30 }.Clone();
-        Check(cloned.Theme == 1 && cloned.AutoLockMinutes == 30, "AppPreferences.Clone preserves fields");
+        await File.WriteAllTextAsync(badPref, "{\"Theme\":1,\"AutoLockMinutes\":15,\"Language\":\"invalid-lang\"}");
+        var fallback3 = AppPreferences.Load(badPref);
+        Check(fallback3.Language == "" && fallback3.Theme == 1, "AppPreferences.Load sanitizes invalid language to system default");
+        foreach (string langCode in new[] { "zh-CN", "zh-TW", "en-US", "ja-JP" })
+        {
+            var lp = new AppPreferences { Theme = 1, AutoLockMinutes = 30, Language = langCode };
+            lp.Save(badPref);
+            var loadedLang = AppPreferences.Load(badPref);
+            Check(loadedLang.Language == langCode && lp.Clone().Language == langCode, $"AppPreferences preserves language {langCode}");
+        }
     }
 
     Console.WriteLine($"SUCCESS: {passed} checks passed.");

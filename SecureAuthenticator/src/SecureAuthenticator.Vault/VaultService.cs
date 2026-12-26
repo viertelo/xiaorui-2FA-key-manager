@@ -534,7 +534,7 @@ public sealed class VaultService : IVaultService, IDisposable
             foreach (var entry in incoming) OtpAuthParser.Validate(entry);
             await ModifyAsync(all =>
             {
-                if (all.Count + incoming.Count > 10) throw new InvalidOperationException("Free 版最多保存 10 个账号。请先整理账号后再导入。");
+                if (all.Count + incoming.Count > CapacityLimits.MaximumEntries) throw new InvalidOperationException($"单保险库最多保存 {CapacityLimits.MaximumEntries} 个账号。");
                 foreach (var entry in incoming)
                 {
                     if (all.Any(e => string.Equals(e.Issuer, entry.Issuer, StringComparison.OrdinalIgnoreCase) &&
